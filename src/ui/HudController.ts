@@ -338,7 +338,9 @@ export class HudController {
   private sandboxFooter!: HTMLElement;
 
   private umbrellaBtn!: HTMLButtonElement;
+  private umbrellaIcon!: HTMLElement;
   private umbrellaLabel!: HTMLElement;
+  private umbrellaKeycap!: HTMLElement;
   private captureMemeBtn!: HTMLButtonElement;
 
   private titleOverlay!: HTMLElement;
@@ -556,10 +558,10 @@ export class HudController {
     this.umbrellaBtn = el('button', 'umbrella-btn is-hidden');
     this.umbrellaBtn.id = 'btn-umbrella-shield';
     this.umbrellaBtn.type = 'button';
-    const umbIcon = el('span', undefined, '☂️');
+    this.umbrellaIcon = el('span', undefined, '☂️');
     this.umbrellaLabel = el('span', 'umbrella-label');
-    const umbKey = el('span', 'umbrella-keycap', 'SPACE');
-    this.umbrellaBtn.append(umbIcon, this.umbrellaLabel, umbKey);
+    this.umbrellaKeycap = el('span', 'umbrella-keycap', 'SPACE');
+    this.umbrellaBtn.append(this.umbrellaIcon, this.umbrellaLabel, this.umbrellaKeycap);
     this.umbrellaBtn.addEventListener('click', () => this.callbacks.onTriggerUmbrella());
 
     // Title Overlay (semi-transparent warm comic frame leaving Kaba-taro peeking alive!)
@@ -770,7 +772,7 @@ export class HudController {
         : ui.itemNames[itemId];
     }
 
-    this.captureMemeBtn.textContent = `📸 ${ui.screenshotBtn}`;
+    this.captureMemeBtn.textContent = ui.screenshotBtn;
     this.titleRefBadge.textContent = chrome.refBadge;
     this.titleH1.textContent = ui.gameTitle;
     this.titleSubtitle.textContent = ui.subtitle;
@@ -778,14 +780,14 @@ export class HudController {
     this.startEndlessBtn.textContent = ui.startEndless;
     this.startSandboxBtn.textContent = ui.startSandbox;
     this.stageSelectorLabel.textContent = chrome.stageSelectLabel;
-    this.encyclopediaBtn.textContent = `📖 ${ui.encyclopediaBtn}`;
+    this.encyclopediaBtn.textContent = ui.encyclopediaBtn;
 
     this.resultScoreLabel.textContent = ui.scoreLabel;
     this.resultHighLabel.textContent = chrome.highScoreLabel;
     this.resultUnlockedLabel.textContent = chrome.unlockedLabel;
-    this.nextStageBtn.textContent = `▶ ${ui.nextStage}`;
-    this.retryBtn.textContent = `🔄 ${ui.retry}`;
-    this.menuEndBtn.textContent = `🏠 ${ui.backToMenu}`;
+    this.nextStageBtn.textContent = ui.nextStage;
+    this.retryBtn.textContent = ui.retry;
+    this.menuEndBtn.textContent = ui.backToMenu;
 
     this.encyclopediaTitle.textContent = chrome.encyclopediaTitle;
     this.closeEncyclopediaBtn.textContent = `✕ ${chrome.closeLabel}`;
@@ -993,8 +995,12 @@ export class HudController {
       snapshot.tailHazardActive !== this.lastTailHazard ||
       snapshot.umbrellaActive !== this.lastUmbrella
     ) {
-      this.umbrellaBtn.classList.toggle('is-alert', snapshot.tailHazardActive && !snapshot.umbrellaActive);
+      const isAlert = snapshot.tailHazardActive && !snapshot.umbrellaActive;
+      this.umbrellaBtn.classList.toggle('is-alert', isAlert);
       this.umbrellaBtn.classList.toggle('is-active', snapshot.umbrellaActive);
+      // ui.umbrellaBtn already includes ☂️ and (Space); only show extra icon/keycap during alert
+      this.umbrellaIcon.classList.toggle('is-hidden', !isAlert);
+      this.umbrellaKeycap.classList.toggle('is-hidden', !isAlert);
       this.umbrellaLabel.textContent = snapshot.tailHazardActive
         ? chrome.umbrellaAlertText
         : ui.umbrellaBtn;

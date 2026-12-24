@@ -78,7 +78,19 @@ const htmlShell = html
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '<style></style>')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '<script type="module"></script>');
 
-const remainingAssetAttrs = htmlShell.match(/<[^>]*\b(?:src|href)\s*=\s*[^>]*>/gi) ?? [];
+// Allow self-contained inline data: URIs (e.g., inline SVG favicon) while asserting
+// zero external or relative asset src=/href= references remain in document tags.
+const remainingAssetAttrs = [];
+for (const tagMatch of htmlShell.matchAll(/<[^!][^>]*>/g)) {
+  const tag = tagMatch[0];
+  for (const attrMatch of tag.matchAll(/\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
+    const val = (attrMatch[1] ?? attrMatch[2] ?? attrMatch[3] ?? '').trim();
+    if (!/^data:/i.test(val)) {
+      remainingAssetAttrs.push(tag);
+      break;
+    }
+  }
+}
 assert.equal(
   remainingAssetAttrs.length,
   0,
