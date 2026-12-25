@@ -8,9 +8,28 @@ export interface ReactionCopy {
   zookeeper: string;
 }
 
+export interface GuideStepCopy {
+  badge: string;
+  title: string;
+  body: string;
+}
+
 export interface UiText {
   gameTitle: string;
   subtitle: string;
+  goalBanner: string;
+  howToPlayBtn: string;
+  guideTitle: string;
+  guideSubtitle: string;
+  guideStartBtn: string;
+  guideSteps: [GuideStepCopy, GuideStepCopy, GuideStepCopy, GuideStepCopy];
+  coachSwipeFood: string;
+  coachTossTrap: string;
+  tapNeedDragHint: string;
+  pondSafeBonus: string;
+  pondMissFood: string;
+  perfectHit: string;
+  targetLabel: string;
   startVariety: string;
   startEndless: string;
   startSandbox: string;
@@ -33,12 +52,46 @@ const UI_TEXT: Record<Language, UiText> = {
   zh: {
     gameTitle: '爆笑！喂河馬大作戰',
     subtitle: '1mm 小豆芽 vs 1,800kg 絕望血汗河馬・卡巴太郎劇場',
+    goalBanner: '🎯 按住食物滑動射入河馬大口衝達標分！見到「!」陷阱向左右滑入水池掉走！',
+    howToPlayBtn: '❓ 玩法教學',
+    guideTitle: '📺 30秒睇明！喂河馬爆笑教學',
+    guideSubtitle: '單手按住滑動就玩得！睇準時機同陷阱衝爆收視率！',
+    guideStartBtn: '🎮 明晒！立即開波！',
+    guideSteps: [
+      {
+        badge: 'STEP 1',
+        title: '👆 按住滑動・瞄準大口拋投',
+        body: '單擊食物唔會自動飛㗎！按住底部食物「向上滑動」或「向下拉彈弓」，睇住虛線拋物線射入張開嘅河馬大口！正中紅心仲有 PERFECT ×1.5 加成！',
+      },
+      {
+        badge: 'STEP 2',
+        title: '🍉 餵美食衝分 vs 💦 陷阱掉水池',
+        body: '餵西瓜、椰菜、飯糰加飽足度衝高分！見到紅色「!」陷阱（📱手機、🪨巨石、🟢山葵、🎈氣球）千祈唔好餵——向左右滑入水池棄置即賺 +50 安全分！',
+      },
+      {
+        badge: 'STEP 3',
+        title: '💭 睇實心願氣泡・1mm豆芽大反轉',
+        body: '平時餵 🌱1mm小豆芽 會激到佢飆血汗（連餵3粒即黑洞暴走）！但當頭頂出現「想減肥🌱」時餵豆芽即爆 +1000 神分！牙污糟咗餵 🪥牙刷 再連點河馬口刷牙加分！',
+      },
+      {
+        badge: 'STEP 4',
+        title: '☂️ 屁股甩尾快開遮・達標即過關',
+        body: '河馬 180° 轉身甩尾警報時，1.6 秒內即撳「☂️ 開遮」擋住黃金攻擊，否則全屏馬賽克扣分！限時內達到「目標分數」且飽足度唔歸零即爆笑過關！',
+      },
+    ],
+    coachSwipeFood: '👆 按住食物向上滑動，瞄準大口拋入！',
+    coachTossTrap: '⚠️ 陷阱！向左右滑入水池掉走 (+50)！',
+    tapNeedDragHint: '👆 按住向上滑動先拋得出㗎！(唔會自動飛)',
+    pondSafeBonus: '💦 掉走陷阱 +50!',
+    pondMissFood: '💦 跌落水 MISS!',
+    perfectHit: '🎯 神準 PERFECT ×1.5!',
+    targetLabel: '目標',
     startVariety: '🎬 綜藝闖關模式',
     startEndless: '🔥 無盡血汗模式',
     startSandbox: '🧪 惡搞沙盒圖鑑',
     encyclopediaBtn: '📖 崩壞表情圖鑑',
     screenshotBtn: '📸 截圖抽卡發文',
-    umbrellaBtn: '☂️ 開遮擋屎！(Space)',
+    umbrellaBtn: '☂️ 開遮擋屎！',
     backToMenu: '↩ 返回主頁',
     nextStage: '▶ 下一關開錄！',
     retry: '↻ 再嚟一Take！',
@@ -88,12 +141,46 @@ const UI_TEXT: Record<Language, UiText> = {
   ja: {
     gameTitle: '爆笑！カバ太郎のエサやり劇場',
     subtitle: '1mmの豆苗 vs 1,800kgの血の汗・絶望バラエティ開幕！',
+    goalBanner: '🎯 エサを指でスライドして大口へ投げ込め！「!」罠は左右の池へポイ捨て！',
+    howToPlayBtn: '❓ 遊び方ガイド',
+    guideTitle: '📺 30秒でわかる！カバ太郎の遊び方',
+    guideSubtitle: '指一本でスライド投球！罠をかわして視聴率ノルマを達成せよ！',
+    guideStartBtn: '🎮 バッチリ！収録スタート！',
+    guideSteps: [
+      {
+        badge: 'STEP 1',
+        title: '👆 長押しスライドで狙って投げろ！',
+        body: 'タップだけでは飛ばないぞ！エサを押さえて「上にフリック」または「下に引っ張って」点線ガイドで大口を狙え！ど真ん中なら PERFECT ×1.5！',
+      },
+      {
+        badge: 'STEP 2',
+        title: '🍉 ご馳走は口へ vs 💦 罠は池へポイ！',
+        body: 'スイカやおにぎりで満腹度＆スコアUP！赤い「!」マークの罠（スマホ・岩・ワサビ・風船）は口に入れず、左右の池へ投げ捨てて +50 ボーナス！',
+      },
+      {
+        badge: 'STEP 3',
+        title: '💭 吹き出し注目！1mm豆苗の大逆転',
+        body: '普段 🌱1mm豆苗 をやると血の汗MAXで暴走！でも「ダイエット中🌱」の時に投げれば +1000点の神対応！歯が汚れたら 🪥歯ブラシ 投入後に口を連打して磨け！',
+      },
+      {
+        badge: 'STEP 4',
+        title: '☂️ 尻尾警報は傘ガード！目標達成でクリア',
+        body: 'カバ太郎が後ろを向いたら尻尾プロペラ警報！1.6秒以内に「☂️ 傘ガード」を押さないと放送事故モザイク！制限時間内に目標スコア達成でクリア！',
+      },
+    ],
+    coachSwipeFood: '👆 エサを押さえて上へスライドして投げよう！',
+    coachTossTrap: '⚠️ 罠だ！左右の池へスライドして捨てろ (+50)！',
+    tapNeedDragHint: '👆 タップでは飛びません！押さえて上へスライド！',
+    pondSafeBonus: '💦 罠ポイ成功 +50!',
+    pondMissFood: '💦 池ポチャ MISS!',
+    perfectHit: '🎯 ど真ん中 PERFECT ×1.5!',
+    targetLabel: '目標',
     startVariety: '🎬 バラエティ挑戦',
     startEndless: '🔥 無限・血の汗モード',
     startSandbox: '🧪 お遊び実験室',
     encyclopediaBtn: '📖 変顔図鑑',
     screenshotBtn: '📸 スクショ神回保存',
-    umbrellaBtn: '☂️ 傘ガード！(Space)',
+    umbrellaBtn: '☂️ 傘ガード！',
     backToMenu: '↩ タイトルへ',
     nextStage: '▶ 次の収録へ！',
     retry: '↻ もう一回テイク！',
@@ -143,12 +230,46 @@ const UI_TEXT: Record<Language, UiText> = {
   en: {
     gameTitle: 'FEED KABA-TARO!',
     subtitle: '1mm Tiny Seed vs 1,800kg Sweating-Blood Hippo Showdown',
+    goalBanner: '🎯 Hold & flick food into Kaba-taro’s open mouth! Flick "!" traps sideways into the pond!',
+    howToPlayBtn: '❓ How to Play',
+    guideTitle: '📺 How to Play in 30 Seconds!',
+    guideSubtitle: 'One-thumb slingshot toss! Dodge traps & hit the ratings goal!',
+    guideStartBtn: '🎮 Got It! Start Show!',
+    guideSteps: [
+      {
+        badge: 'STEP 1',
+        title: '👆 Hold & Flick to Aim Your Throw',
+        body: 'Tapping alone won’t auto-feed! Hold any food & swipe UP (or pull back like a slingshot) using the dotted arc into his open mouth. Center hits score PERFECT ×1.5!',
+      },
+      {
+        badge: 'STEP 2',
+        title: '🍉 Feed Treats vs 💦 Toss Traps in Pond',
+        body: 'Feed watermelon, cabbage & onigiri to boost Fullness & score! Spot a red "!" Trap (phone, rock, wasabi, balloon)? Flick it sideways into the pond for +50 Safe Bonus!',
+      },
+      {
+        badge: 'STEP 3',
+        title: '💭 Craving Bubbles & 1mm Seed Twist',
+        body: 'Normally 🌱1mm Seed enrages his Blood-Sweat meter (3 in a row = Black-Hole rage!). BUT during "Diet Craving 🌱" it scores +1000! Dirty teeth? Toss 🪥Toothbrush & tap rapidly to scrub!',
+      },
+      {
+        badge: 'STEP 4',
+        title: '☂️ Tail Alert Umbrella & Stage Goal',
+        body: 'When Kaba-taro spins 180°, smash "☂️ Umbrella" within 1.6s or suffer TV mosaic censorship! Beat the Target Score before time runs out (keep Fullness above 0%) to clear!',
+      },
+    ],
+    coachSwipeFood: '👆 Hold & swipe food UP into his open mouth!',
+    coachTossTrap: '⚠️ Trap! Flick left/right into pond (+50)!',
+    tapNeedDragHint: '👆 Hold & swipe UP to aim & throw!',
+    pondSafeBonus: '💦 TRAP TOSSED +50!',
+    pondMissFood: '💦 SPLASH MISS!',
+    perfectHit: '🎯 BULLSEYE PERFECT ×1.5!',
+    targetLabel: 'Goal',
     startVariety: '🎬 Variety Show Mode',
     startEndless: '🔥 Endless Blood-Sweat',
     startSandbox: '🧪 Sandbox Chaos Lab',
     encyclopediaBtn: '📖 Meme Face Dex',
     screenshotBtn: '📸 Export Viral Post',
-    umbrellaBtn: '☂️ Umbrella Shield (Space)',
+    umbrellaBtn: '☂️ Umbrella!',
     backToMenu: '↩ Back to Menu',
     nextStage: '▶ Next Episode!',
     retry: '↻ One More Take!',

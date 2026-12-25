@@ -13,7 +13,19 @@ function bootstrap(): void {
   }
 
   const engine = new GameEngine(canvasEl, uiRootEl);
-  window.addEventListener('beforeunload', () => engine.destroy(), { once: true });
+  const onViewportChange = (): void => engine.handleResize();
+
+  window.visualViewport?.addEventListener('resize', onViewportChange);
+  requestAnimationFrame(onViewportChange);
+
+  window.addEventListener(
+    'beforeunload',
+    () => {
+      window.visualViewport?.removeEventListener('resize', onViewportChange);
+      engine.destroy();
+    },
+    { once: true },
+  );
 }
 
 if (document.readyState === 'loading') {

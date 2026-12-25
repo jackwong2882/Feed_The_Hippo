@@ -18,7 +18,10 @@ export interface HudCallbacks {
   onTriggerUmbrella: () => void;
   onSandboxPickItem: (itemId: ItemId) => void;
   onCaptureMeme: () => void;
+  onSetPaused: (paused: boolean) => void;
 }
+
+const GUIDE_SEEN_KEY = 'kaba_taro_guide_seen_v2';
 
 type ZookeeperReaction = 'calm' | 'happy' | 'shock' | 'panic';
 
@@ -45,13 +48,15 @@ interface ChromeCopy {
   trapTooltip: string;
   hidePalette: string;
   showPalette: string;
+  pickItemsCollapsed: string;
   memeBottomNote: string;
+  helpAria: string;
 }
 
 const CHROME_COPY: Record<Language, ChromeCopy> = {
   zh: {
     brandLabel: 'LIVE 爆笑河馬TV',
-    stageShort: '關卡',
+    stageShort: 'ST.',
     stageSelectLabel: '關卡',
     highScoreLabel: '最高紀錄',
     menuShort: '選單',
@@ -59,7 +64,7 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     paletteTitle: '自由投餵道具箱',
     feverLabel: 'FEVER ×2',
     umbrellaKeyHint: 'SPACE',
-    umbrellaAlertText: '尻尾警報！快撐傘！',
+    umbrellaAlertText: '快開遮擋住！',
     stageClearTitle: '爆笑通關！收視率爆燈！',
     gameOverTitle: '炎上不可避！謝罪記者會！',
     rankLabel: '評價',
@@ -72,7 +77,9 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     trapTooltip: '整人陷阱道具',
     hidePalette: '收起',
     showPalette: '道具',
+    pickItemsCollapsed: '🧪 揀道具 (12)',
     memeBottomNote: '爆笑！喂河馬大作戰 • Kaba-taro Theater',
+    helpAria: '玩法教學',
   },
   ja: {
     brandLabel: 'LIVE 河馬TV特番',
@@ -84,7 +91,7 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     paletteTitle: '実験エサ道具箱',
     feverLabel: 'FEVER ×2',
     umbrellaKeyHint: 'SPACE',
-    umbrellaAlertText: '尻尾警報！傘を構えろ！',
+    umbrellaAlertText: '尻尾警報！傘！',
     stageClearTitle: '大爆笑クリア！視聴率100%！',
     gameOverTitle: '炎上不可避！謝罪会見じゃ！',
     rankLabel: 'ランク',
@@ -97,7 +104,9 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     trapTooltip: 'ドッキリ罠',
     hidePalette: '隠す',
     showPalette: '道具',
+    pickItemsCollapsed: '🧪 道具を選ぶ (12)',
     memeBottomNote: 'カバ太郎のエサやり劇場 • バラエティ生中継',
+    helpAria: '遊び方ガイド',
   },
   en: {
     brandLabel: 'LIVE HIPPO TV',
@@ -109,7 +118,7 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     paletteTitle: 'Sandbox Pantry',
     feverLabel: 'FEVER ×2',
     umbrellaKeyHint: 'SPACE',
-    umbrellaAlertText: 'TAIL ALERT! UMBRELLA!',
+    umbrellaAlertText: 'TAIL ALERT! SHIELD!',
     stageClearTitle: 'VIRAL HIT! STAGE CLEAR!',
     gameOverTitle: 'PR DISASTER! APOLOGY BOW!',
     rankLabel: 'RANK',
@@ -122,7 +131,9 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     trapTooltip: 'Prank item',
     hidePalette: 'Hide',
     showPalette: 'Items',
+    pickItemsCollapsed: '🧪 Pick Item (12)',
     memeBottomNote: 'Feed Kaba-taro • Live Zoo Variety Broadcast',
+    helpAria: 'How to Play',
   },
 };
 
@@ -131,6 +142,96 @@ const STAGE_THRESHOLDS: Record<number, number> = {
   2: 3200,
   3: 5500,
 };
+
+function buildGuideStepSvg(stepIndex: number): string {
+  switch (stepIndex) {
+    case 0:
+      // Step 1: Finger + upward dotted green arc into open pink hippo mouth (PERFECT x1.5)
+      return `<svg viewBox="0 0 116 74" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="116" height="74" rx="10" fill="#e8f9ee"/>
+        <ellipse cx="78" cy="24" rx="26" ry="17" fill="#9b8e93" stroke="#181c28" stroke-width="2.4"/>
+        <ellipse cx="78" cy="28" rx="19" ry="11" fill="#ff7aa2" stroke="#181c28" stroke-width="2"/>
+        <ellipse cx="78" cy="31" rx="11" ry="6" fill="#c9264b"/>
+        <rect x="65" y="18" width="5" height="5" rx="1.5" fill="#fff" stroke="#181c28" stroke-width="1.4"/>
+        <rect x="86" y="18" width="5" height="5" rx="1.5" fill="#fff" stroke="#181c28" stroke-width="1.4"/>
+        <path d="M27 57 Q40 24 72 28" fill="none" stroke="#1d9a52" stroke-width="3.2" stroke-dasharray="5 5" stroke-linecap="round"/>
+        <polygon points="75,28 66,22 67,33" fill="#2ecc71" stroke="#181c28" stroke-width="1.4"/>
+        <rect x="13" y="51" width="28" height="17" rx="5" fill="#fffaf0" stroke="#181c28" stroke-width="2"/>
+        <circle cx="27" cy="59" r="6" fill="#ff4136" stroke="#181c28" stroke-width="1.6"/>
+        <path d="M21 59 A6 6 0 0 0 33 59 Z" fill="#2ecc71"/>
+        <circle cx="34" cy="64" r="5" fill="#ffd8b5" stroke="#181c28" stroke-width="1.6"/>
+        <rect x="33" y="54" width="5" height="11" rx="2.5" fill="#ffd8b5" stroke="#181c28" stroke-width="1.5" transform="rotate(-14 35 59)"/>
+        <rect x="66" y="45" width="44" height="17" rx="8.5" fill="#ffd60a" stroke="#181c28" stroke-width="1.8"/>
+        <text x="88" y="57" text-anchor="middle" font-size="9.5" font-weight="900" fill="#181c28" font-family="system-ui,sans-serif">x1.5!</text>
+      </svg>`;
+    case 1:
+      // Step 2: Watermelon into mouth vs Red ! Smartphone tossed sideways into blue water waves (+50)
+      return `<svg viewBox="0 0 116 74" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="116" height="74" rx="10" fill="#fff8e1"/>
+        <line x1="56" y1="6" x2="56" y2="68" stroke="#181c28" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.4"/>
+        <ellipse cx="28" cy="21" rx="18" ry="11" fill="#ff7aa2" stroke="#181c28" stroke-width="2"/>
+        <path d="M28 48 L28 31" stroke="#1d9a52" stroke-width="3" stroke-linecap="round"/>
+        <polygon points="28,26 22,34 34,34" fill="#2ecc71" stroke="#181c28" stroke-width="1.2"/>
+        <circle cx="28" cy="54" r="10" fill="#2ecc71" stroke="#181c28" stroke-width="2"/>
+        <path d="M20 53 A8 8 0 0 0 36 53 Z" fill="#ff4136"/>
+        <circle cx="14" cy="39" r="7" fill="#2ecc71" stroke="#181c28" stroke-width="1.5"/>
+        <path d="M11 39 L13.5 41.5 L17.5 36.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <rect x="64" y="47" width="46" height="21" rx="6" fill="#00a8e8" stroke="#181c28" stroke-width="1.8"/>
+        <path d="M67 55 Q74 50 81 55 T95 55 T107 55" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <rect x="65" y="16" width="14" height="21" rx="3" fill="#2c3e50" stroke="#181c28" stroke-width="2"/>
+        <rect x="68" y="19" width="8" height="12" rx="1" fill="#8ecae6"/>
+        <circle cx="80" cy="14" r="6.5" fill="#ff4136" stroke="#181c28" stroke-width="1.6"/>
+        <text x="80" y="18" text-anchor="middle" font-size="9" font-weight="900" fill="#fff" font-family="system-ui,sans-serif">!</text>
+        <path d="M81 26 Q98 25 99 45" fill="none" stroke="#0077a8" stroke-width="2.8" stroke-dasharray="4 3" stroke-linecap="round"/>
+        <polygon points="99,50 94,42 104,42" fill="#00a8e8" stroke="#181c28" stroke-width="1.2"/>
+        <rect x="70" y="57" width="34" height="12" rx="6" fill="#fffaf0" stroke="#181c28" stroke-width="1.5"/>
+        <text x="87" y="66" text-anchor="middle" font-size="8.5" font-weight="900" fill="#0077a8" font-family="system-ui,sans-serif">+50</text>
+      </svg>`;
+    case 2:
+      // Step 3: Thought bubble with sprout +1000 & sparkling toothbrush vs crimson sweat drop
+      return `<svg viewBox="0 0 116 74" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="116" height="74" rx="10" fill="#f3f0ff"/>
+        <rect x="8" y="8" width="56" height="33" rx="12" fill="#fff" stroke="#181c28" stroke-width="2"/>
+        <circle cx="24" cy="46" r="4" fill="#fff" stroke="#181c28" stroke-width="1.6"/>
+        <path d="M22 31 L22 21" stroke="#2ecc71" stroke-width="2.8" stroke-linecap="round"/>
+        <ellipse cx="18" cy="20" rx="5" ry="3.2" fill="#2ecc71" stroke="#181c28" stroke-width="1.4" transform="rotate(-28 18 20)"/>
+        <ellipse cx="26" cy="20" rx="5" ry="3.2" fill="#6ee78f" stroke="#181c28" stroke-width="1.4" transform="rotate(28 26 20)"/>
+        <text x="45" y="29" text-anchor="middle" font-size="9.5" font-weight="900" fill="#1d9a52" font-family="system-ui,sans-serif">+1000</text>
+        <g transform="translate(68,14) rotate(-25)">
+          <rect x="2" y="14" width="38" height="7" rx="3.5" fill="#00a8e8" stroke="#181c28" stroke-width="1.8"/>
+          <rect x="26" y="7" width="12" height="8" rx="1.5" fill="#fff" stroke="#181c28" stroke-width="1.6"/>
+          <line x1="29" y1="8" x2="29" y2="14" stroke="#0077a8" stroke-width="1.2"/>
+          <line x1="32" y1="8" x2="32" y2="14" stroke="#0077a8" stroke-width="1.2"/>
+          <line x1="35" y1="8" x2="35" y2="14" stroke="#0077a8" stroke-width="1.2"/>
+        </g>
+        <path d="M101 13 L103 18 L108 20 L103 22 L101 27 L99 22 L94 20 L99 18 Z" fill="#ffd60a" stroke="#181c28" stroke-width="1.3"/>
+        <ellipse cx="32" cy="58" rx="20" ry="11" fill="#9b8e93" stroke="#181c28" stroke-width="2"/>
+        <circle cx="25" cy="56" r="2.2" fill="#181c28"/>
+        <circle cx="39" cy="56" r="2.2" fill="#181c28"/>
+        <path d="M79 44 C73 53 71 58 79 65 C87 58 85 53 79 44 Z" fill="#ff3b30" stroke="#181c28" stroke-width="2"/>
+        <circle cx="77" cy="55" r="2" fill="#ffd6d6"/>
+        <text x="98" y="59" text-anchor="middle" font-size="9" font-weight="900" fill="#c1121f" font-family="system-ui,sans-serif">RAGE!</text>
+      </svg>`;
+    default:
+      // Step 4: Spinning hippo tail warning blocked by striped umbrella shield
+      return `<svg viewBox="0 0 116 74" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="116" height="74" rx="10" fill="#fff0f0"/>
+        <ellipse cx="26" cy="46" rx="18" ry="15" fill="#8c8287" stroke="#181c28" stroke-width="2.2"/>
+        <path d="M36 42 Q49 36 44 50" fill="none" stroke="#181c28" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M40 31 A14 14 0 0 1 48 53" fill="none" stroke="#ff4136" stroke-width="2.4" stroke-dasharray="4 3"/>
+        <polygon points="24,10 13,29 35,29" fill="#ffd60a" stroke="#181c28" stroke-width="2" stroke-linejoin="round"/>
+        <text x="24" y="25.5" text-anchor="middle" font-size="11.5" font-weight="900" fill="#181c28" font-family="system-ui,sans-serif">!</text>
+        <path d="M49 36 L60 36" stroke="#c9261d" stroke-width="2.6" stroke-dasharray="3 3"/>
+        <path d="M51 44 L61 44" stroke="#c9261d" stroke-width="2.6" stroke-dasharray="3 3"/>
+        <path d="M62 45 C64 20 104 20 106 45 Z" fill="#ff4136" stroke="#181c28" stroke-width="2.4"/>
+        <path d="M74 45 C75 23 93 23 94 45 Z" fill="#ffd60a" stroke="#181c28" stroke-width="2"/>
+        <line x1="84" y1="22" x2="84" y2="62" stroke="#181c28" stroke-width="3" stroke-linecap="round"/>
+        <path d="M84 62 Q84 68 78 68" fill="none" stroke="#181c28" stroke-width="3" stroke-linecap="round"/>
+        <rect x="64" y="8" width="42" height="14" rx="7" fill="#2ecc71" stroke="#181c28" stroke-width="1.6"/>
+        <text x="85" y="18" text-anchor="middle" font-size="8.5" font-weight="900" fill="#181c28" font-family="system-ui,sans-serif">SAFE!</text>
+      </svg>`;
+  }
+}
 
 function getZookeeperReaction(mood: HippoMood, bloodSweat: number): ZookeeperReaction {
   if (
@@ -228,7 +329,10 @@ function computeRank(snapshot: HudSnapshot): { label: string; isDisaster: boolea
   if (snapshot.phase === 'game_over') {
     return { label: CHROME_COPY[snapshot.lang].prDisasterRank, isDisaster: true };
   }
-  const target = STAGE_THRESHOLDS[snapshot.stageNumber] ?? 1500;
+  const target =
+    snapshot.targetScore > 0
+      ? snapshot.targetScore
+      : (STAGE_THRESHOLDS[snapshot.stageNumber] ?? 1500);
   const ratio = snapshot.score / Math.max(1, target);
   if (ratio >= 1.65) return { label: 'S', isDisaster: false };
   if (ratio >= 1.25) return { label: 'A', isDisaster: false };
@@ -271,11 +375,15 @@ function drawRoundedRect(
 export class HudController {
   private readonly rootEl: HTMLElement;
   private readonly canvasEl: HTMLCanvasElement;
+  private readonly appEl: HTMLElement | null;
   private readonly callbacks: HudCallbacks;
 
   private selectedStage = 1;
   private encyclopediaOpen = false;
+  private guideOpen = false;
   private sandboxCollapsed = false;
+  private pendingStart: { mode: GameMode; stage?: number } | null = null;
+  private isAppPaused = false;
 
   // Cached state for minimal DOM updates (never rebuild whole tree at 60fps)
   private lastLang: Language | null = null;
@@ -283,6 +391,7 @@ export class HudController {
   private lastMode: GameMode | null = null;
   private lastStage = -1;
   private lastScore = -1;
+  private lastTargetScore = -1;
   private lastHighScore = -1;
   private lastCombo = -1;
   private lastTimeDisplay = '';
@@ -306,11 +415,14 @@ export class HudController {
   private brandChip!: HTMLElement;
   private brandText!: HTMLElement;
   private menuBtn!: HTMLButtonElement;
+  private menuBtnText!: HTMLElement;
   private statsGroup!: HTMLElement;
   private stagePill!: HTMLElement;
   private timerPill!: HTMLElement;
   private scoreLabelEl!: HTMLElement;
   private scoreValueEl!: HTMLElement;
+  private scoreTargetEl!: HTMLElement;
+  private scoreProgressFill!: HTMLElement;
   private comboBadge!: HTMLElement;
   private satisfactionLabelEl!: HTMLElement;
   private satisfactionValEl!: HTMLElement;
@@ -320,6 +432,7 @@ export class HudController {
   private bloodValEl!: HTMLElement;
   private bloodFill!: HTMLElement;
   private cravingChip!: HTMLElement;
+  private helpBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private langBtns!: Record<Language, HTMLButtonElement>;
 
@@ -348,11 +461,13 @@ export class HudController {
   private titleHighScoreBadge!: HTMLElement;
   private titleH1!: HTMLElement;
   private titleSubtitle!: HTMLElement;
+  private titleGoalBanner!: HTMLElement;
   private startVarietyBtn!: HTMLButtonElement;
   private startEndlessBtn!: HTMLButtonElement;
   private startSandboxBtn!: HTMLButtonElement;
   private stageSelectorLabel!: HTMLElement;
   private stageNumBtns: HTMLButtonElement[] = [];
+  private howToPlayBtn!: HTMLButtonElement;
   private encyclopediaBtn!: HTMLButtonElement;
 
   private telopPlate!: HTMLElement;
@@ -380,6 +495,17 @@ export class HudController {
   private closeEncyclopediaBtn!: HTMLButtonElement;
   private encyclopediaGrid!: HTMLElement;
 
+  private guideModalBackdrop!: HTMLElement;
+  private guideTitleEl!: HTMLElement;
+  private guideSubtitleEl!: HTMLElement;
+  private guideStepCards: Array<{
+    badgeEl: HTMLElement;
+    titleEl: HTMLElement;
+    bodyEl: HTMLElement;
+  }> = [];
+  private closeGuideBtn!: HTMLButtonElement;
+  private guideXBtn!: HTMLButtonElement;
+
   private shutterFlash!: HTMLElement;
 
   constructor(
@@ -389,8 +515,51 @@ export class HudController {
   ) {
     this.rootEl = rootEl;
     this.canvasEl = canvasEl;
+    this.appEl = rootEl.closest('#app') ?? document.getElementById('app');
     this.callbacks = callbacks;
     this.buildDom();
+  }
+
+  private isCompactViewport(): boolean {
+    return window.innerWidth <= 820 || window.innerHeight > window.innerWidth;
+  }
+
+  private hasSeenGuide(): boolean {
+    try {
+      return localStorage.getItem(GUIDE_SEEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private markGuideSeen(): void {
+    try {
+      localStorage.setItem(GUIDE_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }
+
+  private syncPauseState(phaseOverride?: HudSnapshot['phase']): void {
+    const activePhase = phaseOverride ?? this.lastPhase;
+    const shouldPause = activePhase === 'playing' && (this.guideOpen || this.encyclopediaOpen);
+    if (shouldPause !== this.isAppPaused) {
+      this.isAppPaused = shouldPause;
+      this.callbacks.onSetPaused(shouldPause);
+    }
+  }
+
+  private setSandboxCollapsed(collapsed: boolean): void {
+    this.sandboxCollapsed = collapsed;
+    this.sandboxDrawer.classList.toggle('is-collapsed', this.sandboxCollapsed);
+    const lang = this.lastLang ?? 'zh';
+    this.sandboxToggleBtn.textContent = this.sandboxCollapsed
+      ? CHROME_COPY[lang].pickItemsCollapsed
+      : CHROME_COPY[lang].hidePalette;
+    this.feverBanner.classList.toggle(
+      'shift-right',
+      this.lastMode === 'sandbox' && !this.sandboxCollapsed
+    );
   }
 
   private buildDom(): void {
@@ -408,28 +577,53 @@ export class HudController {
     this.menuBtn = el('button', 'comic-btn icon-btn is-hidden');
     this.menuBtn.id = 'btn-menu';
     this.menuBtn.type = 'button';
+    this.menuBtn.setAttribute('aria-label', 'Menu');
+    const menuIcon = el('span', undefined, '🏠');
+    this.menuBtnText = el('span', 'menu-btn-text', CHROME_COPY.zh.menuShort);
+    this.menuBtn.append(menuIcon, this.menuBtnText);
     this.menuBtn.addEventListener('click', () => {
-      this.encyclopediaOpen = false;
+      this.pendingStart = null;
+      this.closeEncyclopedia();
+      if (this.guideOpen) {
+        this.guideOpen = false;
+        this.guideModalBackdrop.classList.add('is-hidden');
+      }
+      this.syncPauseState('title');
       this.callbacks.onReturnToTitle();
     });
     topLeft.append(this.brandChip, this.menuBtn);
 
-    // Center live gameplay stats
+    // Center live gameplay stats (1 row on desktop, clean 2-row flex layout on mobile via display: contents)
     this.statsGroup = el('div', 'top-bar-stats is-hidden');
+
+    const statsRowMain = el('div', 'stats-row-main');
     this.stagePill = el('div', 'hud-pill hud-pill-stage', 'ST.1');
     this.timerPill = el('div', 'hud-pill hud-pill-timer', '60s');
 
     const scorePill = el('div', 'hud-pill hud-pill-score');
+    this.scoreProgressFill = el('div', 'hud-score-progress-fill');
     this.scoreLabelEl = el('span', 'hud-score-label');
     this.scoreValueEl = el('span', 'hud-score-value', '0');
+    this.scoreTargetEl = el('span', 'hud-score-target is-hidden', '/ 1,500');
     this.comboBadge = el('span', 'combo-badge is-hidden', 'x2');
-    scorePill.append(this.scoreLabelEl, this.scoreValueEl, this.comboBadge);
+    scorePill.append(
+      this.scoreProgressFill,
+      this.scoreLabelEl,
+      this.scoreValueEl,
+      this.scoreTargetEl,
+      this.comboBadge
+    );
+    statsRowMain.append(this.stagePill, this.timerPill, scorePill);
 
+    const statsRowMeters = el('div', 'stats-row-meters');
     const satMeter = el('div', 'hud-meter');
     const satHead = el('div', 'hud-meter-head');
-    this.satisfactionLabelEl = el('span');
+    const satLabelWrap = el('span', 'hud-meter-label-wrap');
+    satLabelWrap.appendChild(el('span', undefined, '😋'));
+    this.satisfactionLabelEl = el('span', 'hud-meter-label-text');
+    satLabelWrap.appendChild(this.satisfactionLabelEl);
     this.satisfactionValEl = el('span', undefined, '0%');
-    satHead.append(this.satisfactionLabelEl, this.satisfactionValEl);
+    satHead.append(satLabelWrap, this.satisfactionValEl);
     const satTrack = el('div', 'hud-meter-track');
     this.satisfactionFill = el('div', 'hud-meter-fill satisfaction');
     satTrack.appendChild(this.satisfactionFill);
@@ -437,27 +631,37 @@ export class HudController {
 
     this.bloodMeter = el('div', 'hud-meter hud-meter-blood');
     const bloodHead = el('div', 'hud-meter-head');
-    this.bloodLabelEl = el('span');
+    const bloodLabelWrap = el('span', 'hud-meter-label-wrap');
+    bloodLabelWrap.appendChild(el('span', undefined, '💢'));
+    this.bloodLabelEl = el('span', 'hud-meter-label-text');
+    bloodLabelWrap.appendChild(this.bloodLabelEl);
     this.bloodValEl = el('span', undefined, '0%');
-    bloodHead.append(this.bloodLabelEl, this.bloodValEl);
+    bloodHead.append(bloodLabelWrap, this.bloodValEl);
     const bloodTrack = el('div', 'hud-meter-track');
     this.bloodFill = el('div', 'hud-meter-fill blood-sweat');
     bloodTrack.appendChild(this.bloodFill);
     this.bloodMeter.append(bloodHead, bloodTrack);
 
     this.cravingChip = el('div', 'craving-chip');
+    statsRowMeters.append(satMeter, this.bloodMeter, this.cravingChip);
 
-    this.statsGroup.append(
-      this.stagePill,
-      this.timerPill,
-      scorePill,
-      satMeter,
-      this.bloodMeter,
-      this.cravingChip
-    );
+    this.statsGroup.append(statsRowMain, statsRowMeters);
 
     // Right utility controls (always visible!)
     const topRight = el('div', 'top-bar-right');
+    this.helpBtn = el('button', 'comic-btn icon-btn help-icon-btn', '❓');
+    this.helpBtn.id = 'btn-help';
+    this.helpBtn.type = 'button';
+    this.helpBtn.setAttribute('aria-label', CHROME_COPY.zh.helpAria);
+    this.helpBtn.addEventListener('click', () => {
+      if (this.guideOpen) {
+        this.closeGuide();
+      } else {
+        this.pendingStart = null;
+        this.openGuide();
+      }
+    });
+
     this.muteBtn = el('button', 'comic-btn icon-btn', '🔊');
     this.muteBtn.id = 'btn-mute';
     this.muteBtn.type = 'button';
@@ -480,7 +684,7 @@ export class HudController {
       langGroup.appendChild(btn);
     }
 
-    topRight.append(this.muteBtn, langGroup);
+    topRight.append(this.helpBtn, this.muteBtn, langGroup);
     topBar.append(topLeft, this.statsGroup, topRight);
 
     // 2. CANVAS STAGE OVERLAY (matches #game-canvas dimensions)
@@ -514,16 +718,7 @@ export class HudController {
     this.sandboxToggleBtn = el('button', 'comic-btn sandbox-toggle-btn');
     this.sandboxToggleBtn.type = 'button';
     this.sandboxToggleBtn.addEventListener('click', () => {
-      this.sandboxCollapsed = !this.sandboxCollapsed;
-      this.sandboxDrawer.classList.toggle('is-collapsed', this.sandboxCollapsed);
-      const lang = this.lastLang ?? 'zh';
-      this.sandboxToggleBtn.textContent = this.sandboxCollapsed
-        ? CHROME_COPY[lang].showPalette
-        : CHROME_COPY[lang].hidePalette;
-      this.feverBanner.classList.toggle(
-        'shift-right',
-        this.lastMode === 'sandbox' && !this.sandboxCollapsed
-      );
+      this.setSandboxCollapsed(!this.sandboxCollapsed);
     });
     sbHeader.append(this.sandboxTitle, this.sandboxToggleBtn);
 
@@ -540,7 +735,12 @@ export class HudController {
         const dot = el('span', 'sandbox-trap-dot');
         itemBtn.appendChild(dot);
       }
-      itemBtn.addEventListener('click', () => this.callbacks.onSandboxPickItem(itemId));
+      itemBtn.addEventListener('click', () => {
+        this.callbacks.onSandboxPickItem(itemId);
+        if (this.isCompactViewport()) {
+          this.setSandboxCollapsed(true);
+        }
+      });
       this.sandboxItemBtns.set(itemId, { btn: itemBtn, nameEl: nameSpan });
       sbGrid.appendChild(itemBtn);
     }
@@ -564,7 +764,7 @@ export class HudController {
     this.umbrellaBtn.append(this.umbrellaIcon, this.umbrellaLabel, this.umbrellaKeycap);
     this.umbrellaBtn.addEventListener('click', () => this.callbacks.onTriggerUmbrella());
 
-    // Title Overlay (semi-transparent warm comic frame leaving Kaba-taro peeking alive!)
+    // Title Overlay (leaves Kaba-taro peeking alive in center!)
     this.titleOverlay = el('section', 'title-overlay');
     const titleHeader = el('div', 'title-header-group');
     const badgesRow = el('div', 'title-badges-row');
@@ -574,34 +774,23 @@ export class HudController {
 
     this.titleH1 = el('h1', 'title-h1');
     this.titleSubtitle = el('p', 'title-subtitle');
-    titleHeader.append(badgesRow, this.titleH1, this.titleSubtitle);
+    this.titleGoalBanner = el('p', 'title-goal-banner');
+    titleHeader.append(badgesRow, this.titleH1, this.titleSubtitle, this.titleGoalBanner);
 
     const actionsDock = el('div', 'title-actions-dock');
-    const modeRow = el('div', 'mode-buttons-row');
-    this.startVarietyBtn = el('button', 'comic-btn btn-vermilion mode-btn');
+    const primaryRow = el('div', 'title-primary-row');
+    this.startVarietyBtn = el('button', 'comic-btn btn-vermilion mode-btn mode-btn-primary');
     this.startVarietyBtn.id = 'btn-start-variety';
     this.startVarietyBtn.type = 'button';
     this.startVarietyBtn.addEventListener('click', () => {
+      if (!this.hasSeenGuide()) {
+        this.pendingStart = { mode: 'variety', stage: this.selectedStage };
+        this.openGuide();
+        return;
+      }
       this.callbacks.onStartGame('variety', this.selectedStage);
     });
 
-    this.startEndlessBtn = el('button', 'comic-btn btn-yuzu mode-btn');
-    this.startEndlessBtn.id = 'btn-start-endless';
-    this.startEndlessBtn.type = 'button';
-    this.startEndlessBtn.addEventListener('click', () => {
-      this.callbacks.onStartGame('endless');
-    });
-
-    this.startSandboxBtn = el('button', 'comic-btn btn-matcha mode-btn');
-    this.startSandboxBtn.id = 'btn-start-sandbox';
-    this.startSandboxBtn.type = 'button';
-    this.startSandboxBtn.addEventListener('click', () => {
-      this.callbacks.onStartGame('sandbox');
-    });
-
-    modeRow.append(this.startVarietyBtn, this.startEndlessBtn, this.startSandboxBtn);
-
-    const secondaryRow = el('div', 'title-secondary-row');
     const stageSelector = el('div', 'stage-selector');
     this.stageSelectorLabel = el('span', 'stage-chip-label');
     stageSelector.appendChild(this.stageSelectorLabel);
@@ -618,18 +807,47 @@ export class HudController {
       this.stageNumBtns.push(sBtn);
       stageSelector.appendChild(sBtn);
     }
+    primaryRow.append(this.startVarietyBtn, stageSelector);
+
+    const submodesRow = el('div', 'title-submodes-row');
+    this.startEndlessBtn = el('button', 'comic-btn btn-yuzu mode-btn');
+    this.startEndlessBtn.id = 'btn-start-endless';
+    this.startEndlessBtn.type = 'button';
+    this.startEndlessBtn.addEventListener('click', () => {
+      if (!this.hasSeenGuide()) {
+        this.pendingStart = { mode: 'endless' };
+        this.openGuide();
+        return;
+      }
+      this.callbacks.onStartGame('endless');
+    });
+
+    this.startSandboxBtn = el('button', 'comic-btn btn-matcha mode-btn');
+    this.startSandboxBtn.id = 'btn-start-sandbox';
+    this.startSandboxBtn.type = 'button';
+    this.startSandboxBtn.addEventListener('click', () => {
+      this.callbacks.onStartGame('sandbox');
+    });
+    submodesRow.append(this.startEndlessBtn, this.startSandboxBtn);
+
+    const secondaryRow = el('div', 'title-secondary-row');
+    this.howToPlayBtn = el('button', 'comic-btn guide-btn-highlight');
+    this.howToPlayBtn.id = 'btn-how-to-play';
+    this.howToPlayBtn.type = 'button';
+    this.howToPlayBtn.addEventListener('click', () => {
+      this.pendingStart = null;
+      this.openGuide();
+    });
 
     this.encyclopediaBtn = el('button', 'comic-btn btn-cream');
     this.encyclopediaBtn.id = 'btn-encyclopedia';
     this.encyclopediaBtn.type = 'button';
     this.encyclopediaBtn.addEventListener('click', () => {
-      this.encyclopediaOpen = true;
-      this.encyclopediaBackdrop.classList.remove('is-hidden');
-      this.renderEncyclopedia(this.lastLang ?? 'zh', this.lastUnlockedKey ? (this.lastUnlockedKey.split(',') as HippoMood[]) : []);
+      this.openEncyclopedia();
     });
 
-    secondaryRow.append(stageSelector, this.encyclopediaBtn);
-    actionsDock.append(modeRow, secondaryRow);
+    secondaryRow.append(this.howToPlayBtn, this.encyclopediaBtn);
+    actionsDock.append(primaryRow, submodesRow, secondaryRow);
     this.titleOverlay.append(titleHeader, actionsDock);
 
     // Stage Clear / Game Over Modal
@@ -712,6 +930,58 @@ export class HudController {
     encModal.append(encHeader, this.encyclopediaGrid);
     this.encyclopediaBackdrop.appendChild(encModal);
 
+    // Visual 4-Panel "How to Play" Comic Guide Modal (mounted directly in #ui-root to avoid stage overflow clipping)
+    this.guideModalBackdrop = el('div', 'guide-backdrop is-hidden');
+    this.guideModalBackdrop.id = 'how-to-play-modal';
+    this.guideModalBackdrop.setAttribute('role', 'dialog');
+    this.guideModalBackdrop.setAttribute('aria-modal', 'true');
+    this.guideModalBackdrop.addEventListener('click', (evt) => {
+      if (evt.target === this.guideModalBackdrop) {
+        this.closeGuide();
+      }
+    });
+
+    const guideModal = el('div', 'guide-modal');
+    const guideHeader = el('div', 'guide-header');
+    const guideTitleWrap = el('div', 'guide-title-wrap');
+    this.guideTitleEl = el('h2', 'guide-title');
+    this.guideSubtitleEl = el('p', 'guide-subtitle');
+    guideTitleWrap.append(this.guideTitleEl, this.guideSubtitleEl);
+
+    this.guideXBtn = el('button', 'comic-btn btn-vermilion guide-x-btn', '✕');
+    this.guideXBtn.type = 'button';
+    this.guideXBtn.setAttribute('aria-label', CHROME_COPY.zh.closeLabel);
+    this.guideXBtn.addEventListener('click', () => this.closeGuide());
+    guideHeader.append(guideTitleWrap, this.guideXBtn);
+
+    const guideGrid = el('div', 'guide-grid');
+    this.guideStepCards = [];
+    for (let i = 0; i < 4; i++) {
+      const card = el('article', 'guide-step-card');
+      const head = el('div', 'guide-step-head');
+      const badgeEl = el('span', 'guide-step-badge', `STEP ${i + 1}`);
+      const titleEl = el('h3', 'guide-step-title');
+      head.append(badgeEl, titleEl);
+
+      const illus = el('div', 'guide-step-illus');
+      illus.innerHTML = buildGuideStepSvg(i);
+
+      const bodyEl = el('p', 'guide-step-body');
+      card.append(head, illus, bodyEl);
+      guideGrid.appendChild(card);
+      this.guideStepCards.push({ badgeEl, titleEl, bodyEl });
+    }
+
+    const guideFooter = el('div', 'guide-footer');
+    this.closeGuideBtn = el('button', 'comic-btn btn-matcha guide-start-btn');
+    this.closeGuideBtn.id = 'btn-close-guide';
+    this.closeGuideBtn.type = 'button';
+    this.closeGuideBtn.addEventListener('click', () => this.closeGuide());
+    guideFooter.appendChild(this.closeGuideBtn);
+
+    guideModal.append(guideHeader, guideGrid, guideFooter);
+    this.guideModalBackdrop.appendChild(guideModal);
+
     // Camera shutter flash layer
     this.shutterFlash = el('div', 'shutter-flash');
 
@@ -734,12 +1004,50 @@ export class HudController {
     this.telopPlate.append(this.telopMainEl, this.telopSubEl);
     telopBar.appendChild(this.telopPlate);
 
-    this.rootEl.append(topBar, this.stageOverlay, telopBar);
+    this.rootEl.append(topBar, this.stageOverlay, telopBar, this.guideModalBackdrop);
+  }
+
+  private openEncyclopedia(): void {
+    if (this.guideOpen) {
+      this.guideOpen = false;
+      this.guideModalBackdrop.classList.add('is-hidden');
+    }
+    this.encyclopediaOpen = true;
+    this.encyclopediaBackdrop.classList.remove('is-hidden');
+    this.renderEncyclopedia(
+      this.lastLang ?? 'zh',
+      this.lastUnlockedKey ? (this.lastUnlockedKey.split(',') as HippoMood[]) : []
+    );
+    this.syncPauseState();
   }
 
   private closeEncyclopedia(): void {
+    if (!this.encyclopediaOpen) return;
     this.encyclopediaOpen = false;
     this.encyclopediaBackdrop.classList.add('is-hidden');
+    this.syncPauseState();
+  }
+
+  private openGuide(): void {
+    if (this.encyclopediaOpen) {
+      this.encyclopediaOpen = false;
+      this.encyclopediaBackdrop.classList.add('is-hidden');
+    }
+    this.guideOpen = true;
+    this.guideModalBackdrop.classList.remove('is-hidden');
+    this.syncPauseState();
+  }
+
+  private closeGuide(): void {
+    this.markGuideSeen();
+    this.guideOpen = false;
+    this.guideModalBackdrop.classList.add('is-hidden');
+    const pending = this.pendingStart;
+    this.pendingStart = null;
+    this.syncPauseState();
+    if (pending) {
+      this.callbacks.onStartGame(pending.mode, pending.stage);
+    }
   }
 
   private retriggerAnim(node: HTMLElement, className: string): void {
@@ -753,7 +1061,10 @@ export class HudController {
     const chrome = CHROME_COPY[lang];
 
     this.brandText.textContent = chrome.brandLabel;
-    this.menuBtn.textContent = `🏠 ${chrome.menuShort}`;
+    this.menuBtnText.textContent = chrome.menuShort;
+    this.menuBtn.setAttribute('aria-label', chrome.menuShort);
+    this.helpBtn.setAttribute('aria-label', chrome.helpAria);
+    this.helpBtn.title = chrome.helpAria;
     this.scoreLabelEl.textContent = ui.scoreLabel;
     this.satisfactionLabelEl.textContent = ui.satisfactionLabel;
     this.bloodLabelEl.textContent = ui.bloodSweatLabel;
@@ -761,7 +1072,7 @@ export class HudController {
 
     this.sandboxTitle.textContent = chrome.paletteTitle;
     this.sandboxToggleBtn.textContent = this.sandboxCollapsed
-      ? chrome.showPalette
+      ? chrome.pickItemsCollapsed
       : chrome.hidePalette;
     for (const itemId of ALL_ITEM_IDS) {
       const entry = this.sandboxItemBtns.get(itemId);
@@ -776,10 +1087,12 @@ export class HudController {
     this.titleRefBadge.textContent = chrome.refBadge;
     this.titleH1.textContent = ui.gameTitle;
     this.titleSubtitle.textContent = ui.subtitle;
+    this.titleGoalBanner.textContent = ui.goalBanner;
     this.startVarietyBtn.textContent = ui.startVariety;
     this.startEndlessBtn.textContent = ui.startEndless;
     this.startSandboxBtn.textContent = ui.startSandbox;
     this.stageSelectorLabel.textContent = chrome.stageSelectLabel;
+    this.howToPlayBtn.textContent = ui.howToPlayBtn;
     this.encyclopediaBtn.textContent = ui.encyclopediaBtn;
 
     this.resultScoreLabel.textContent = ui.scoreLabel;
@@ -791,6 +1104,18 @@ export class HudController {
 
     this.encyclopediaTitle.textContent = chrome.encyclopediaTitle;
     this.closeEncyclopediaBtn.textContent = `✕ ${chrome.closeLabel}`;
+
+    this.guideTitleEl.textContent = ui.guideTitle;
+    this.guideSubtitleEl.textContent = ui.guideSubtitle;
+    this.guideXBtn.setAttribute('aria-label', chrome.closeLabel);
+    this.closeGuideBtn.textContent = ui.guideStartBtn;
+    for (let i = 0; i < this.guideStepCards.length; i++) {
+      const step = ui.guideSteps[i];
+      if (!step) continue;
+      this.guideStepCards[i].badgeEl.textContent = step.badge;
+      this.guideStepCards[i].titleEl.textContent = step.title;
+      this.guideStepCards[i].bodyEl.textContent = step.body;
+    }
 
     for (const key of ['zh', 'ja', 'en'] as const) {
       this.langBtns[key].classList.toggle('is-active', key === lang);
@@ -844,6 +1169,15 @@ export class HudController {
     const isResult = snapshot.phase === 'stage_clear' || snapshot.phase === 'game_over';
     const isSandbox = snapshot.mode === 'sandbox';
 
+    if (phaseChanged) {
+      this.appEl?.classList.toggle('is-title', isTitle);
+      if (isPlaying && this.encyclopediaOpen) {
+        this.encyclopediaOpen = false;
+        this.encyclopediaBackdrop.classList.add('is-hidden');
+      }
+      this.syncPauseState(snapshot.phase);
+    }
+
     // Keep #btn-capture-meme unique while placing it in the active context container
     if (phaseChanged || modeChanged) {
       if (isPlaying && isSandbox) {
@@ -865,10 +1199,6 @@ export class HudController {
       this.umbrellaBtn.classList.toggle('is-hidden', !isPlaying);
       this.titleOverlay.classList.toggle('is-hidden', !isTitle);
       this.resultBackdrop.classList.toggle('is-hidden', !isResult);
-
-      if (!isTitle && !isResult && this.encyclopediaOpen) {
-        this.closeEncyclopedia();
-      }
     }
 
     if (langChanged || snapshot.stageNumber !== this.lastStage || modeChanged) {
@@ -892,12 +1222,26 @@ export class HudController {
       isPlaying && snapshot.mode !== 'sandbox' && snapshot.timeLeft <= 10
     );
 
-    // Score & high score
+    // Score, goal target & golden progress fill
     const scoreChanged = snapshot.score !== this.lastScore;
-    if (scoreChanged) {
-      this.scoreValueEl.textContent = snapshot.score.toLocaleString();
-      this.lastScore = snapshot.score;
+    const targetChanged = snapshot.targetScore !== this.lastTargetScore;
+    if (scoreChanged || targetChanged || modeChanged || langChanged) {
+      if (scoreChanged) {
+        this.scoreValueEl.textContent = snapshot.score.toLocaleString();
+        this.lastScore = snapshot.score;
+      }
+      const showTarget = snapshot.mode === 'variety' && snapshot.targetScore > 0;
+      this.scoreTargetEl.classList.toggle('is-hidden', !showTarget);
+      if (showTarget) {
+        this.scoreTargetEl.textContent = `/ ${snapshot.targetScore.toLocaleString()}`;
+        const pct = Math.max(0, Math.min(100, Math.round((snapshot.score / snapshot.targetScore) * 100)));
+        this.scoreProgressFill.style.width = `${pct}%`;
+      } else {
+        this.scoreProgressFill.style.width = '0%';
+      }
+      this.lastTargetScore = snapshot.targetScore;
     }
+
     if (langChanged || snapshot.highScore !== this.lastHighScore) {
       this.titleHighScoreBadge.textContent = `${chrome.highScoreLabel} ${snapshot.highScore.toLocaleString()}`;
       this.lastHighScore = snapshot.highScore;
@@ -998,12 +1342,13 @@ export class HudController {
       const isAlert = snapshot.tailHazardActive && !snapshot.umbrellaActive;
       this.umbrellaBtn.classList.toggle('is-alert', isAlert);
       this.umbrellaBtn.classList.toggle('is-active', snapshot.umbrellaActive);
-      // ui.umbrellaBtn already includes ☂️ and (Space); only show extra icon/keycap during alert
-      this.umbrellaIcon.classList.toggle('is-hidden', !isAlert);
-      this.umbrellaKeycap.classList.toggle('is-hidden', !isAlert);
-      this.umbrellaLabel.textContent = snapshot.tailHazardActive
-        ? chrome.umbrellaAlertText
-        : ui.umbrellaBtn;
+      const rawLabel = snapshot.tailHazardActive ? chrome.umbrellaAlertText : ui.umbrellaBtn;
+      const cleanLabel = rawLabel.replace(/^☂️\s*/, '');
+      this.umbrellaIcon.classList.remove('is-hidden');
+      this.umbrellaKeycap.classList.toggle('is-hidden', !isAlert || this.isCompactViewport());
+      this.umbrellaLabel.textContent = cleanLabel;
+      this.umbrellaBtn.setAttribute('aria-label', rawLabel);
+      this.umbrellaBtn.title = rawLabel;
       this.lastTailHazard = snapshot.tailHazardActive;
       this.lastUmbrella = snapshot.umbrellaActive;
     }

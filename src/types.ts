@@ -100,6 +100,8 @@ export interface HippoRenderState {
   isFever: boolean;
   tinySeedStreak: number;
   time: number;
+  isPortrait?: boolean;
+  aimingTrap?: boolean;
 }
 
 export interface StageConfig {
@@ -111,6 +113,8 @@ export interface StageConfig {
   tailHazardIntervalSec: number;
   conveyorSpeed: number;
   dietCravingChance: number;
+  hippoMoveAmp: number;
+  hippoMoveSpeed: number;
 }
 
 export interface HudSnapshot {
@@ -120,6 +124,7 @@ export interface HudSnapshot {
   stageNumber: number;
   timeLeft: number;
   score: number;
+  targetScore: number;
   highScore: number;
   combo: number;
   satisfaction: number;
@@ -130,6 +135,7 @@ export interface HudSnapshot {
   craving: CravingType;
   tailHazardActive: boolean;
   umbrellaActive: boolean;
+  isPaused: boolean;
   telopMain: string;
   telopSub: string;
   zookeeperLine: string;

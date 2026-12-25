@@ -4,12 +4,13 @@ export type ParticleKind =
   | 'fire'
   | 'blood_sweat'
   | 'likes_6k'
-  | 'mud_mosaic';
+  | 'mud_mosaic'
+  | 'water_splash';
 
 type ImpactStyle = 'tsukkomi' | 'happy' | 'danger' | 'fever' | 'void';
 
 interface Particle {
-  shape: 'drop' | 'seed' | 'star' | 'flame' | 'smoke' | 'badge' | 'mud';
+  shape: 'drop' | 'seed' | 'star' | 'flame' | 'smoke' | 'badge' | 'mud' | 'ripple';
   x: number;
   y: number;
   vx: number;
@@ -76,6 +77,9 @@ export class GagEffects {
   private impacts: MangaImpact[] = [];
   private slaps: HarisenSlap[] = [];
 
+  private lastLogicalW = 960;
+  private lastLogicalH = 600;
+
   private freezeTimer = 0;
   private freezeDuration = 0;
   private zoomTargetX = 480;
@@ -102,8 +106,14 @@ export class GagEffects {
     x?: number,
     y?: number
   ): void {
-    const baseX = x ?? 480 + (Math.random() - 0.5) * 90;
+    const w = this.lastLogicalW;
+    const h = this.lastLogicalH;
+    const jitterSpan = w < 680 ? 54 : 90;
+    const baseX = x ?? w * 0.5 + (Math.random() - 0.5) * jitterSpan;
     const baseY = y ?? (style === 'void' ? 165 : 150) + (Math.random() - 0.5) * 36;
+    const minX = Math.min(130, w * 0.24);
+    const maxX = Math.max(w - 130, w * 0.76);
+    const maxY = Math.max(430, h * 0.68);
     const tilt =
       style === 'void'
         ? -0.02 + (Math.random() - 0.5) * 0.03
@@ -112,8 +122,8 @@ export class GagEffects {
     this.impacts.push({
       text,
       style,
-      x: Math.max(150, Math.min(810, baseX)),
-      y: Math.max(76, Math.min(430, baseY)),
+      x: Math.max(minX, Math.min(maxX, baseX)),
+      y: Math.max(76, Math.min(maxY, baseY)),
       age: 0,
       life: style === 'fever' ? 1.45 : style === 'void' ? 1.6 : 1.15,
       tilt,
@@ -165,6 +175,9 @@ export class GagEffects {
         break;
       case 'mud_mosaic':
         this.spawnMudMosaic(x, y);
+        break;
+      case 'water_splash':
+        this.spawnWaterSplash(x, y);
         break;
     }
     if (this.particles.length > MAX_PARTICLES) {
@@ -269,6 +282,8 @@ export class GagEffects {
         p.x += Math.sin(this.elapsed * 5.2 + i) * 18 * safeDt;
       } else if (p.shape === 'star') {
         p.x += Math.sin(this.elapsed * 4.5 + i * 1.7) * 14 * safeDt;
+      } else if (p.shape === 'ripple') {
+        p.size += safeDt * 118;
       }
     }
 
@@ -296,6 +311,9 @@ export class GagEffects {
     logicalW: number,
     logicalH: number
   ): void {
+    this.lastLogicalW = logicalW;
+    this.lastLogicalH = logicalH;
+
     ctx.translate(logicalW * 0.5 + this.shakeX, logicalH * 0.5 + this.shakeY);
     if (this.shakeAngle !== 0) {
       ctx.rotate(this.shakeAngle);
@@ -323,6 +341,9 @@ export class GagEffects {
     logicalW: number,
     logicalH: number
   ): void {
+    this.lastLogicalW = logicalW;
+    this.lastLogicalH = logicalH;
+
     // 1. Anime concentration speed lines during freeze zoom (集中線)
     if (this.currentZoom > 1.03) {
       this.renderSpeedLines(ctx, logicalW, logicalH);
@@ -338,12 +359,12 @@ export class GagEffects {
 
     // 4. Harisen slap animation
     for (const slap of this.slaps) {
-      this.renderHarisenSlap(ctx, slap);
+      this.renderHarisenSlap(ctx, slap, logicalW);
     }
 
     // 5. Manga impact callouts on top
     for (const imp of this.impacts) {
-      this.renderMangaImpact(ctx, imp);
+      this.renderMangaImpact(ctx, imp, logicalW, logicalH);
     }
   }
 
@@ -563,6 +584,50 @@ export class GagEffects {
     this.triggerScreenShake(14, 0.38);
   }
 
+  private spawnWaterSplash(x: number, y: number): void {
+    // Expanding concentric white/aqua water ripple rings on pond surface
+    const rippleColors = ['#ffffff', '#a5f3fc', '#38bdf8'];
+    for (let r = 0; r < 3; r++) {
+      this.particles.push({
+        shape: 'ripple',
+        x,
+        y: y + 4,
+        vx: 0,
+        vy: 0,
+        size: 14 + r * 11,
+        rotation: 0,
+        vRot: 0,
+        age: 0,
+        life: 0.54 + r * 0.14,
+        gravity: 0,
+        color: rippleColors[r],
+        accent: '#e0f2fe',
+      });
+    }
+
+    // 22 vibrant cyan/aqua/white pond water droplets arcing upward & splashing outward
+    const dropColors = ['#ffffff', '#67e8f9', '#22d3ee', '#38bdf8', '#bae6fd', '#06b6d4'];
+    for (let i = 0; i < 22; i++) {
+      const ang = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 0.78;
+      const speed = 165 + Math.random() * 275;
+      this.particles.push({
+        shape: 'drop',
+        x: x + (Math.random() - 0.5) * 26,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed - 65,
+        size: 5 + Math.random() * 7.5,
+        rotation: 0,
+        vRot: 0,
+        age: 0,
+        life: 0.52 + Math.random() * 0.36,
+        gravity: 690,
+        color: dropColors[i % dropColors.length],
+        accent: '#ffffff',
+      });
+    }
+  }
+
   // ---- Overlay renderers ----
 
   private renderSpeedLines(
@@ -570,15 +635,17 @@ export class GagEffects {
     logicalW: number,
     logicalH: number
   ): void {
+    const isPortrait = logicalW < 680 || logicalH > logicalW * 1.02;
     const intensity = Math.min(1, (this.currentZoom - 1) / 0.42);
     const cx = logicalW * 0.5;
-    const cy = logicalH * 0.47;
+    const cy = isPortrait ? logicalH * 0.37 : logicalH * 0.47;
+    const radialScale = isPortrait ? 0.76 : 1.0;
     const outerR = Math.hypot(logicalW, logicalH) * 0.72;
     const stepTick = Math.floor(this.elapsed * 20);
 
     ctx.save();
     // Subtle dramatic vignette flash
-    const vig = ctx.createRadialGradient(cx, cy, 130, cx, cy, outerR);
+    const vig = ctx.createRadialGradient(cx, cy, 130 * radialScale, cx, cy, outerR);
     vig.addColorStop(0, 'rgba(255,255,255,0)');
     vig.addColorStop(0.68, `rgba(255,255,255,${0.08 * intensity})`);
     vig.addColorStop(1, `rgba(20,16,24,${0.36 * intensity})`);
@@ -591,7 +658,7 @@ export class GagEffects {
       const hash = Math.sin(i * 12.9898 + stepTick * 78.233) * 43758.5453;
       const rand = hash - Math.floor(hash);
       const angle = (i / count) * Math.PI * 2 + (rand - 0.5) * 0.04;
-      const innerDist = 175 + rand * 120;
+      const innerDist = (175 + rand * 120) * radialScale;
       const width = 0.012 + rand * 0.032;
 
       const x0 = cx + Math.cos(angle) * innerDist;
@@ -647,6 +714,25 @@ export class GagEffects {
             ctx.beginPath();
             ctx.ellipse(-p.size * 0.24, -p.size * 0.12, p.size * 0.2, p.size * 0.42, -0.3, 0, Math.PI * 2);
             ctx.fill();
+          }
+          break;
+        }
+        case 'ripple': {
+          const fade = Math.max(0, 1 - t);
+          ctx.globalAlpha = fade * 0.88;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = Math.max(1.5, 4.2 * (1 - t * 0.65));
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size, p.size * 0.34, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (p.accent && t < 0.6) {
+            ctx.globalAlpha = fade * 0.46;
+            ctx.strokeStyle = p.accent;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.size * 0.7, p.size * 0.23, 0, 0, Math.PI * 2);
+            ctx.stroke();
           }
           break;
         }
@@ -763,27 +849,32 @@ export class GagEffects {
     logicalW: number,
     logicalH: number
   ): void {
+    const isPortrait = logicalW < 680 || logicalH > logicalW * 1.02;
     const progress = this.mosaicDuration > 0 ? 1 - this.mosaicTimer / this.mosaicDuration : 1;
     const alpha = progress > 0.82 ? Math.max(0, 1 - (progress - 0.82) / 0.18) : 1;
-    const cellW = 26;
-    const cellH = 26;
+    const cellSize = isPortrait ? Math.max(18, Math.round(logicalW / 27)) : 26;
+    const cellW = cellSize;
+    const cellH = cellSize;
     const gridW = this.mosaicSeedCols * cellW;
     const gridH = this.mosaicSeedRows * cellH;
+    const centerY = logicalH * (isPortrait ? 0.39 : 0.44);
     const ox = (logicalW - gridW) * 0.5;
-    const oy = (logicalH - gridH) * 0.44;
+    const oy = centerY - gridH * 0.5;
+    const dripScale = isPortrait ? 26 : 34;
     const flickerTick = Math.floor(this.elapsed * 9);
 
     ctx.save();
     ctx.globalAlpha = alpha * 0.94;
 
     // Slight earthy backdrop glow behind pixelated censorship cluster
+    const glowR = isPortrait ? Math.min(250, logicalW * 0.46) : 300;
     const splatterGrad = ctx.createRadialGradient(
       logicalW * 0.5,
-      logicalH * 0.44,
-      60,
+      centerY,
+      50,
       logicalW * 0.5,
-      logicalH * 0.44,
-      300
+      centerY,
+      glowR
     );
     splatterGrad.addColorStop(0, 'rgba(62, 45, 24, 0.58)');
     splatterGrad.addColorStop(1, 'rgba(62, 45, 24, 0)');
@@ -793,7 +884,7 @@ export class GagEffects {
     // Chunky Japanese TV pixel-mosaic squares
     for (let i = 0; i < this.mosaicCells.length; i++) {
       const cell = this.mosaicCells[i];
-      const drip = cell.dripOffset * progress * 34;
+      const drip = cell.dripOffset * progress * dripScale;
       const cx = ox + cell.col * cellW;
       const cy = oy + cell.row * cellH + drip;
       const shimmerIdx = (i + flickerTick) % MOSAIC_PALETTE.length;
@@ -805,21 +896,21 @@ export class GagEffects {
     ctx.strokeStyle = 'rgba(28, 20, 12, 0.25)';
     ctx.lineWidth = 1;
     for (const cell of this.mosaicCells) {
-      const drip = cell.dripOffset * progress * 34;
+      const drip = cell.dripOffset * progress * dripScale;
       ctx.strokeRect(ox + cell.col * cellW, oy + cell.row * cellH + drip, cellW, cellH);
     }
 
     // Classic variety-TV hazard censorship bar across center
     ctx.globalAlpha = alpha;
-    const barW = 468;
-    const barH = 54;
+    const barW = Math.min(468, Math.round(logicalW * 0.84));
+    const barH = isPortrait ? 48 : 54;
     const barX = (logicalW - barW) * 0.5;
-    const barY = logicalH * 0.44 - barH * 0.5;
+    const barY = centerY - barH * 0.5;
 
     ctx.save();
-    ctx.translate(logicalW * 0.5, logicalH * 0.44);
+    ctx.translate(logicalW * 0.5, centerY);
     ctx.rotate(-0.045);
-    ctx.translate(-logicalW * 0.5, -logicalH * 0.44);
+    ctx.translate(-logicalW * 0.5, -centerY);
 
     // Drop shadow
     ctx.fillStyle = 'rgba(0,0,0,0.52)';
@@ -851,18 +942,24 @@ export class GagEffects {
     ctx.lineWidth = 2.5;
     ctx.strokeRect(barX + 2, barY + 2, barW - 4, barH - 4);
 
-    ctx.font = '900 22px "Hiragino Kaku Gothic ProN", "Noto Sans TC", "Segoe UI", sans-serif';
+    const censorFontPx = isPortrait ? 19 : 22;
+    ctx.font = `900 ${censorFontPx}px "Hiragino Kaku Gothic ProN", "Noto Sans TC", "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fde047';
-    ctx.fillText('⚠️ 自粛モザイク中 / CENSORED', logicalW * 0.5, logicalH * 0.44 + 1);
+    ctx.fillText('⚠️ 自粛モザイク中 / CENSORED', logicalW * 0.5, centerY + 1, barW - 28);
     ctx.restore();
 
     ctx.restore();
   }
 
-  private renderHarisenSlap(ctx: CanvasRenderingContext2D, slap: HarisenSlap): void {
+  private renderHarisenSlap(
+    ctx: CanvasRenderingContext2D,
+    slap: HarisenSlap,
+    logicalW: number
+  ): void {
     const t = slap.age / slap.life;
+    const vwScale = logicalW < 680 ? 0.84 : 1.0;
     ctx.save();
 
     // Phase 1: swooping paper fan coming in from upper-right
@@ -878,13 +975,13 @@ export class GagEffects {
       const u = t / hitPoint;
       const ease = 1 - Math.pow(1 - u, 3);
       angle = -1.65 + ease * 1.48;
-      ox = slap.x + (1 - ease) * 145;
-      oy = slap.y - (1 - ease) * 90;
-      scale = 0.85 + ease * 0.35;
+      ox = slap.x + (1 - ease) * 145 * vwScale;
+      oy = slap.y - (1 - ease) * 90 * vwScale;
+      scale = (0.85 + ease * 0.35) * vwScale;
     } else {
       const u = (t - hitPoint) / (1 - hitPoint);
       angle = -0.17 + Math.sin(u * Math.PI * 5) * 0.14 * (1 - u) + u * 0.38;
-      scale = 1.2 - u * 0.18;
+      scale = (1.2 - u * 0.18) * vwScale;
       alpha = u > 0.58 ? Math.max(0, 1 - (u - 0.58) / 0.42) : 1;
     }
 
@@ -893,6 +990,7 @@ export class GagEffects {
       const bu = (t - hitPoint) / (0.46 - hitPoint);
       ctx.save();
       ctx.translate(slap.x, slap.y);
+      ctx.scale(vwScale, vwScale);
       ctx.globalAlpha = Math.max(0, 1 - bu * bu);
       const spikes = 13;
       const outer = 62 + bu * 78;
@@ -943,11 +1041,11 @@ export class GagEffects {
       ctx.save();
       ctx.globalAlpha = Math.max(0, 0.72 * (1 - t / (hitPoint + 0.08)));
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 7 * vwScale;
       ctx.lineCap = 'round';
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
-        ctx.arc(slap.x + 125, slap.y + 85, 135 + i * 24, -2.5, -1.3);
+        ctx.arc(slap.x + 125 * vwScale, slap.y + 85 * vwScale, (135 + i * 24) * vwScale, -2.5, -1.3);
         ctx.stroke();
       }
       ctx.restore();
@@ -956,7 +1054,7 @@ export class GagEffects {
     // Pleated white Japanese paper fan (ハリセン)
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.translate(ox + 95, oy + 72);
+    ctx.translate(ox + 95 * vwScale, oy + 72 * vwScale);
     ctx.rotate(angle);
     ctx.scale(scale, scale);
 
@@ -1031,10 +1129,11 @@ export class GagEffects {
     // Crisp onomatopoeia pop ("バシィッ!")
     if (t >= hitPoint && t < 0.65) {
       const pu = (t - hitPoint) / (0.65 - hitPoint);
-      const pop = pu < 0.18 ? 0.4 + (pu / 0.18) * 0.9 : 1.3 - Math.min(0.3, (pu - 0.18) * 1.1);
+      const pop = (pu < 0.18 ? 0.4 + (pu / 0.18) * 0.9 : 1.3 - Math.min(0.3, (pu - 0.18) * 1.1)) * vwScale;
+      const popX = Math.max(96, Math.min(logicalW - 96, slap.x - 78 * vwScale));
       ctx.save();
       ctx.globalAlpha = pu > 0.6 ? Math.max(0, 1 - (pu - 0.6) / 0.4) : 1;
-      ctx.translate(slap.x - 78, slap.y - 58 - pu * 22);
+      ctx.translate(popX, slap.y - 58 * vwScale - pu * 22);
       ctx.rotate(-0.2);
       ctx.scale(pop, pop);
       ctx.font = 'italic 900 44px "Hiragino Kaku Gothic ProN", "Noto Sans TC", sans-serif';
@@ -1054,7 +1153,12 @@ export class GagEffects {
     ctx.restore();
   }
 
-  private renderMangaImpact(ctx: CanvasRenderingContext2D, imp: MangaImpact): void {
+  private renderMangaImpact(
+    ctx: CanvasRenderingContext2D,
+    imp: MangaImpact,
+    logicalW: number,
+    logicalH: number
+  ): void {
     const t = imp.age / imp.life;
     let scale = 1;
     if (t < 0.12) {
@@ -1072,34 +1176,49 @@ export class GagEffects {
     const jitterX = imp.style === 'danger' ? Math.sin(this.elapsed * 75) * 3.5 : 0;
     const jitterY = imp.style === 'danger' ? Math.cos(this.elapsed * 68) * 2.5 : 0;
 
+    // Responsive impact font scaling & dynamic portrait-safe width clamp
+    const fontScale = logicalW < 680 ? 0.82 : 1.0;
+    let fontSize = (imp.text.length > 10 ? 44 : 58) * fontScale;
+    if (imp.text.length > 16) fontSize = 34 * fontScale;
+    fontSize = Math.round(fontSize);
+
+    const fontFamily = '"Hiragino Kaku Gothic ProN", "Noto Sans TC", "Impact", "Segoe UI", sans-serif';
     ctx.save();
+    ctx.font = `italic 900 ${fontSize}px ${fontFamily}`;
+    const maxTextW = Math.min(660, logicalW * 0.86);
+    let measuredW = ctx.measureText(imp.text).width;
+    if (measuredW > maxTextW) {
+      fontSize = Math.max(20, Math.floor(fontSize * (maxTextW / measuredW)));
+      ctx.font = `italic 900 ${fontSize}px ${fontFamily}`;
+      measuredW = ctx.measureText(imp.text).width;
+    }
+
+    const baseMinX = Math.min(130, logicalW * 0.24);
+    const baseMaxX = Math.max(logicalW - 130, logicalW * 0.76);
+    const halfTextPad = Math.min(logicalW * 0.45, measuredW * 0.5 + 18);
+    const minX = Math.max(baseMinX, halfTextPad);
+    const maxX = Math.min(baseMaxX, logicalW - halfTextPad);
+    const drawX = minX <= maxX ? Math.max(minX, Math.min(maxX, imp.x)) : logicalW * 0.5;
+    const drawY = Math.max(76, Math.min(Math.max(430, logicalH * 0.68), imp.y));
+
     ctx.globalAlpha = alpha;
-    ctx.translate(imp.x + jitterX, imp.y + driftY + jitterY);
+    ctx.translate(drawX + jitterX, drawY + driftY + jitterY);
     ctx.rotate(imp.tilt);
     ctx.scale(scale, scale);
-
-    // Measure text and fit gracefully within viewport
-    let fontSize = imp.text.length > 10 ? 44 : 58;
-    if (imp.text.length > 16) fontSize = 34;
-    const fontFamily = '"Hiragino Kaku Gothic ProN", "Noto Sans TC", "Impact", "Segoe UI", sans-serif';
-    ctx.font = `italic 900 ${fontSize}px ${fontFamily}`;
-    const width = ctx.measureText(imp.text).width;
-    if (width > 660) {
-      fontSize = Math.max(24, Math.floor(fontSize * (660 / width)));
-      ctx.font = `italic 900 ${fontSize}px ${fontFamily}`;
-    }
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
 
+    const strokeScale = logicalW < 680 ? 0.82 : 1.0;
+
     // Style-specific backing decorations
     if (imp.style === 'void') {
       // Gloomy vertical manga rain/despair lines (||||)
       ctx.strokeStyle = 'rgba(30, 41, 82, 0.55)';
-      ctx.lineWidth = 3;
-      const span = Math.min(340, ctx.measureText(imp.text).width * 0.55);
+      ctx.lineWidth = 3 * strokeScale;
+      const span = Math.min(logicalW * 0.4, 340, measuredW * 0.55);
       for (let lx = -span; lx <= span; lx += 16) {
         ctx.beginPath();
         ctx.moveTo(lx, -fontSize * 0.9);
@@ -1108,16 +1227,16 @@ export class GagEffects {
       }
     } else if (imp.style === 'danger' || imp.style === 'tsukkomi') {
       // Hard oblique shadow behind text
-      ctx.lineWidth = 14;
+      ctx.lineWidth = 14 * strokeScale;
       ctx.strokeStyle = '#140f16';
       ctx.fillStyle = '#140f16';
-      ctx.strokeText(imp.text, 7, 7);
-      ctx.fillText(imp.text, 7, 7);
+      ctx.strokeText(imp.text, 7 * strokeScale, 7 * strokeScale);
+      ctx.fillText(imp.text, 7 * strokeScale, 7 * strokeScale);
     } else {
-      ctx.lineWidth = 12;
+      ctx.lineWidth = 12 * strokeScale;
       ctx.strokeStyle = 'rgba(20, 14, 24, 0.75)';
       ctx.fillStyle = 'rgba(20, 14, 24, 0.75)';
-      ctx.strokeText(imp.text, 5, 6);
+      ctx.strokeText(imp.text, 5 * strokeScale, 6 * strokeScale);
     }
 
     // Thick outer comic outline & gradient fill
@@ -1157,7 +1276,8 @@ export class GagEffects {
       }
       case 'fever': {
         const hue = (this.elapsed * 260) % 360;
-        const g = ctx.createLinearGradient(-190, -20, 190, 20);
+        const gradHalf = Math.min(190, Math.max(90, measuredW * 0.5));
+        const g = ctx.createLinearGradient(-gradHalf, -20, gradHalf, 20);
         g.addColorStop(0, `hsl(${hue}, 96%, 60%)`);
         g.addColorStop(0.33, `hsl(${(hue + 90) % 360}, 96%, 62%)`);
         g.addColorStop(0.66, `hsl(${(hue + 180) % 360}, 96%, 60%)`);
@@ -1179,12 +1299,12 @@ export class GagEffects {
       }
     }
 
-    ctx.lineWidth = 15;
+    ctx.lineWidth = 15 * strokeScale;
     ctx.strokeStyle = outerStroke;
     ctx.strokeText(imp.text, 0, 0);
 
     if (innerStroke) {
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 7 * strokeScale;
       ctx.strokeStyle = innerStroke;
       ctx.strokeText(imp.text, 0, 0);
     }

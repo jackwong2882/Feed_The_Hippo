@@ -1,9 +1,6 @@
 import type { CravingType, HippoMood, HippoRenderState } from '../types';
 
 const LOGICAL_W = 960;
-const LOGICAL_H = 600;
-const RAIL_Y = 432;
-const RAIL_TOP = 419;
 const RAIL_THICKNESS = 26;
 const INK = '#231f24';
 
@@ -223,97 +220,127 @@ export class HippoRenderer {
   }
 
   getMouthHitbox(state: HippoRenderState): { x: number; y: number; radius: number; isOpen: boolean } {
+    const isPortrait = Boolean(state.isPortrait);
+    const charScale = isPortrait ? 0.86 : 1.0;
     const open = clamp(state.mouthOpenAmount, 0, 1);
     const closedMood =
       state.mood === 'fake_closed' ||
       state.mood === 'tail_propeller' ||
       state.mood === 'sour_pucker';
     const isOpen = !closedMood && open >= 0.3;
-    const baseRadius = state.jawTargetRadius > 0 ? state.jawTargetRadius : 82;
-    let radius = clamp(baseRadius * (0.78 + open * 0.28), 72, 98);
+    const baseRadius = state.jawTargetRadius > 0 ? state.jawTargetRadius : isPortrait ? 76 : 82;
+    let radius = clamp(
+      baseRadius * (0.78 + open * 0.28),
+      64 * charScale + 6,
+      98 * (isPortrait ? 0.94 : 1.0)
+    );
     if (state.mood === 'vacuum_inhale') {
-      radius = Math.max(radius, 112);
+      radius = Math.max(radius, 112 * charScale);
     }
     return {
       x: state.headX,
-      y: state.headY + 26 + open * 6,
+      y: state.headY + (26 + open * 6) * charScale,
       radius,
       isOpen,
     };
   }
 
   getSnoutBounceZone(state: HippoRenderState): { x: number; y: number; radius: number } {
-    const baseRadius = state.jawTargetRadius > 0 ? state.jawTargetRadius : 82;
+    const isPortrait = Boolean(state.isPortrait);
+    const charScale = isPortrait ? 0.86 : 1.0;
+    const baseRadius = state.jawTargetRadius > 0 ? state.jawTargetRadius : isPortrait ? 76 : 82;
     return {
       x: state.headX,
-      y: state.headY + 12,
-      radius: Math.max(106, baseRadius + 32),
+      y: state.headY + 12 * charScale,
+      radius: Math.max(Math.round(106 * charScale), baseRadius + Math.round(32 * charScale)),
     };
   }
 
   renderScene(ctx: CanvasRenderingContext2D, width: number, height: number, state: HippoRenderState): void {
-    const sx = width / LOGICAL_W;
-    const sy = height / LOGICAL_H;
+    const isPortrait = Boolean(state.isPortrait || height > width * 1.02);
+    const charScale = isPortrait ? 0.86 : 1.0;
+    const railY = Math.round(state.headY + 147 * charScale);
+    const pondTopY = Math.max(96, railY - 278);
 
     ctx.save();
-    ctx.scale(sx, sy);
 
-    // 1. Background sky, canopy, boulders, lanterns, signage
-    this.drawSkyAndFeverRays(ctx, state);
-    this.drawBoulders(ctx);
-    this.drawFoliageCanopy(ctx, state);
-    this.drawLanterns(ctx, state);
+    // 1. Background sky, canopy, boulders, lanterns (spanning 0..width at 1:1 square pixels)
+    this.drawSkyAndFeverRays(ctx, width, pondTopY, charScale, state);
+    this.drawBoulders(ctx, width, pondTopY);
+    this.drawFoliageCanopy(ctx, width, pondTopY, state);
+    this.drawLanterns(ctx, width, pondTopY, state);
 
     // 2. Olive-emerald rippling zoo pond + lily pads + ducky
-    this.drawPond(ctx, state);
-    this.drawZooSign(ctx, state);
-    this.drawRubberDucky(ctx, state);
+    this.drawPond(ctx, width, pondTopY, railY, isPortrait, state);
+    this.drawZooSign(ctx, width, pondTopY, isPortrait, state);
+    this.drawRubberDucky(ctx, width, pondTopY, isPortrait, state);
 
     // 3. Special mood back-auras behind Kaba-taro
     if (state.mood === 'shoujo_sparkle') {
-      this.drawShoujoBackdrop(ctx, state);
+      this.drawShoujoBackdrop(ctx, width, railY, charScale, state);
     } else if (state.mood === 'vacuum_inhale') {
+      ctx.save();
+      ctx.translate(state.headX, state.headY);
+      ctx.scale(charScale, charScale);
+      ctx.translate(-state.headX, -state.headY);
       this.drawVacuumBackAura(ctx, state);
+      ctx.restore();
     }
 
-    // 4. Hippo back emerging out of the pond (behind head) + character
+    // 4. Hippo back emerging out of the pond (behind head) + character at uniform charScale
+    ctx.save();
+    ctx.translate(state.headX, state.headY);
+    ctx.scale(charScale, charScale);
+    ctx.translate(-state.headX, -state.headY);
     if (state.mood === 'tail_propeller') {
       this.drawTailPropellerPose(ctx, state);
     } else {
       this.drawHippoBack(ctx, state);
-      this.drawHippoCharacter(ctx, state);
+      this.drawHippoCharacter(ctx, state, width, charScale);
     }
+    ctx.restore();
 
     // 5. Foreground sunlit gravel curb, glossy brown tubular railing & clean bottom patio
-    this.drawPatioFloor(ctx, state);
-    this.drawBrownRailing(ctx, state);
+    this.drawPatioFloor(ctx, width, height, railY, state);
+    this.drawBrownRailing(ctx, width, railY, isPortrait, state);
 
     // 6. Small lip/chin overlap right over top edge of rail for authentic photo-1.jpg depth!
     if (state.mood !== 'tail_propeller') {
-      this.drawRailingChinOverlap(ctx, state);
+      this.drawRailingChinOverlap(ctx, railY, charScale, state);
     }
 
     // 7. Front atmospheric FX (fever confetti, mood overlays, vacuum speed lines, thought bubble)
     if (state.isFever) {
-      this.drawFeverConfetti(ctx, state);
+      this.drawFeverConfetti(ctx, width, railY, state);
     }
     if (state.mood === 'vacuum_inhale') {
+      ctx.save();
+      ctx.translate(state.headX, state.headY);
+      ctx.scale(charScale, charScale);
+      ctx.translate(-state.headX, -state.headY);
       this.drawVacuumForegroundLines(ctx, state);
+      ctx.restore();
     }
     if (state.craving !== 'any' && state.mood !== 'tail_propeller') {
-      this.drawCravingBubble(ctx, state);
+      this.drawCravingBubble(ctx, width, isPortrait, charScale, state);
     }
 
     // 8. Umbrella Shield popping up in front of player perspective!
     if (state.umbrellaActive) {
-      this.drawUmbrellaShield(ctx, state);
+      this.drawUmbrellaShield(ctx, width, railY, charScale, state);
     }
 
     ctx.restore();
   }
 
-  private drawSkyAndFeverRays(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, 155);
+  private drawSkyAndFeverRays(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    pondTopY: number,
+    charScale: number,
+    state: HippoRenderState
+  ): void {
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, pondTopY + 1);
     if (state.isFever) {
       skyGrad.addColorStop(0, '#ffdf6b');
       skyGrad.addColorStop(0.5, '#ffae42');
@@ -324,14 +351,18 @@ export class HippoRenderer {
       skyGrad.addColorStop(1, '#d8ecd1');
     }
     ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, LOGICAL_W, 180);
+    ctx.fillRect(0, 0, width, pondTopY + 26);
 
-    // Warm sunlit hazy clouds
+    // Warm sunlit hazy clouds distributed cleanly across 0..width
     ctx.fillStyle = state.isFever ? 'rgba(255, 250, 210, 0.55)' : 'rgba(255, 255, 245, 0.65)';
-    const drift = (state.time * 8) % (LOGICAL_W + 240);
-    for (let i = 0; i < 4; i++) {
-      const cx = ((i * 290 + drift) % (LOGICAL_W + 240)) - 120;
-      const cy = 38 + (i % 2) * 20;
+    const cloudSpan = width + 240;
+    const cloudCount = width < 680 ? 3 : 4;
+    const cloudSpacing = cloudSpan / cloudCount;
+    const drift = (state.time * 8) % cloudSpan;
+    const maxCloudY = Math.max(42, pondTopY - 62);
+    for (let i = 0; i < cloudCount; i++) {
+      const cx = ((i * cloudSpacing + drift) % cloudSpan) - 120;
+      const cy = Math.min(maxCloudY, 38 + (i % 2) * 20);
       ctx.beginPath();
       ctx.ellipse(cx, cy, 62, 18, 0, 0, Math.PI * 2);
       ctx.ellipse(cx - 28, cy + 5, 36, 14, 0, 0, Math.PI * 2);
@@ -341,8 +372,9 @@ export class HippoRenderer {
 
     // Golden spinning pachinko sunburst rays in Fever Time!
     if (state.isFever) {
+      const rayRadius = Math.max(720, Math.hypot(width, pondTopY + 340));
       ctx.save();
-      ctx.translate(state.headX, state.headY - 25);
+      ctx.translate(state.headX, state.headY - 25 * charScale);
       ctx.rotate(state.time * 0.55);
       const numRays = 20;
       for (let i = 0; i < numRays; i++) {
@@ -351,7 +383,7 @@ export class HippoRenderer {
         const a1 = ((i + 0.52) / numRays) * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.arc(0, 0, 720, a0, a1);
+        ctx.arc(0, 0, rayRadius, a0, a1);
         ctx.closePath();
         ctx.fill();
       }
@@ -359,74 +391,96 @@ export class HippoRenderer {
     }
   }
 
-  private drawBoulders(ctx: CanvasRenderingContext2D): void {
+  private drawBoulders(ctx: CanvasRenderingContext2D, width: number, pondTopY: number): void {
+    const offsetY = pondTopY - 154;
+
     // Dark cave shadow crevice behind boulders
     ctx.fillStyle = '#383d32';
-    ctx.fillRect(0, 96, LOGICAL_W, 86);
+    ctx.fillRect(0, Math.max(0, pondTopY - 58), width, 86);
 
-    for (const b of this.boulders) {
-      // Main rock face
-      ctx.beginPath();
-      ctx.moveTo(b.points[0][0], b.points[0][1]);
-      for (let i = 1; i < b.points.length; i++) {
-        ctx.lineTo(b.points[i][0], b.points[i][1]);
+    const tiles = width > 960 ? Math.ceil(width / 960) : 1;
+    ctx.save();
+    ctx.translate(0, offsetY);
+
+    for (let t = 0; t < tiles; t++) {
+      ctx.save();
+      if (t > 0) ctx.translate(t * 960, 0);
+
+      for (const b of this.boulders) {
+        // Main rock face
+        ctx.beginPath();
+        ctx.moveTo(b.points[0][0], b.points[0][1]);
+        for (let i = 1; i < b.points.length; i++) {
+          ctx.lineTo(b.points[i][0], b.points[i][1]);
+        }
+        ctx.closePath();
+        ctx.fillStyle = b.shade;
+        ctx.fill();
+
+        // Sunlit upper plane
+        ctx.beginPath();
+        ctx.moveTo(b.topHighlight[0][0], b.topHighlight[0][1]);
+        for (let i = 1; i < b.topHighlight.length; i++) {
+          ctx.lineTo(b.topHighlight[i][0], b.topHighlight[i][1]);
+        }
+        ctx.closePath();
+        ctx.fillStyle = b.color;
+        ctx.fill();
+
+        // Crisp subtle comic boulder outline
+        ctx.beginPath();
+        ctx.moveTo(b.points[0][0], b.points[0][1]);
+        for (let i = 1; i < b.points.length; i++) {
+          ctx.lineTo(b.points[i][0], b.points[i][1]);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = 'rgba(35, 31, 36, 0.72)';
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+
+        // Mossy cap glint
+        ctx.beginPath();
+        ctx.moveTo(b.points[0][0] + 4, b.points[0][1] + 2);
+        ctx.lineTo(b.points[1][0], b.points[1][1] + 2);
+        ctx.lineTo(b.points[2][0] - 4, b.points[2][1] + 3);
+        ctx.strokeStyle = 'rgba(235, 240, 210, 0.45)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
       }
-      ctx.closePath();
-      ctx.fillStyle = b.shade;
-      ctx.fill();
-
-      // Sunlit upper plane
-      ctx.beginPath();
-      ctx.moveTo(b.topHighlight[0][0], b.topHighlight[0][1]);
-      for (let i = 1; i < b.topHighlight.length; i++) {
-        ctx.lineTo(b.topHighlight[i][0], b.topHighlight[i][1]);
-      }
-      ctx.closePath();
-      ctx.fillStyle = b.color;
-      ctx.fill();
-
-      // Crisp subtle comic boulder outline
-      ctx.beginPath();
-      ctx.moveTo(b.points[0][0], b.points[0][1]);
-      for (let i = 1; i < b.points.length; i++) {
-        ctx.lineTo(b.points[i][0], b.points[i][1]);
-      }
-      ctx.closePath();
-      ctx.strokeStyle = 'rgba(35, 31, 36, 0.72)';
-      ctx.lineWidth = 2.4;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-
-      // Mossy cap glint
-      ctx.beginPath();
-      ctx.moveTo(b.points[0][0] + 4, b.points[0][1] + 2);
-      ctx.lineTo(b.points[1][0], b.points[1][1] + 2);
-      ctx.lineTo(b.points[2][0] - 4, b.points[2][1] + 3);
-      ctx.strokeStyle = 'rgba(235, 240, 210, 0.45)';
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
+      ctx.restore();
     }
+
+    ctx.restore();
   }
 
-  private drawFoliageCanopy(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawFoliageCanopy(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    pondTopY: number,
+    state: HippoRenderState
+  ): void {
     const sway = Math.sin(state.time * 1.1) * 3;
+    const canopyDrop = Math.min(44, Math.max(0, (pondTopY - 154) * 0.5));
+
     // Deep jungle bush band across very top
     ctx.fillStyle = '#264b2e';
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(LOGICAL_W, 0);
-    ctx.lineTo(LOGICAL_W, 74);
-    for (let x = LOGICAL_W; x >= -40; x -= 64) {
-      const dip = 66 + Math.sin(x * 0.045) * 18 + Math.cos(x * 0.11) * 9;
+    ctx.lineTo(width, 0);
+    ctx.lineTo(width, 74 + canopyDrop);
+    for (let x = width; x >= -40; x -= 64) {
+      const dip = 66 + canopyDrop + Math.sin(x * 0.045) * 18 + Math.cos(x * 0.11) * 9;
       ctx.quadraticCurveTo(x - 32 + sway, dip + 18, x - 64, dip - 8);
     }
     ctx.closePath();
     ctx.fill();
 
-    // Mid bright sunlit leaves
-    for (let i = 0; i < 20; i++) {
+    // Mid bright sunlit leaves evenly distributed across 0..width
+    const leafCount = Math.max(12, Math.ceil((width + 64) / 54));
+    for (let i = 0; i < leafCount; i++) {
       const lx = i * 54 - 12 + Math.sin(state.time * 0.9 + i) * 3;
-      const ly = 26 + (i % 3) * 18;
+      const ly = 26 + canopyDrop * 0.78 + (i % 3) * 18;
       ctx.save();
       ctx.translate(lx, ly);
       ctx.rotate(Math.sin(i * 1.7 + state.time * 0.7) * 0.25);
@@ -441,13 +495,22 @@ export class HippoRenderer {
     }
   }
 
-  private drawLanterns(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
-    const xs = [64, 152, 248, 355, 608, 712, 810, 898];
+  private drawLanterns(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    pondTopY: number,
+    state: HippoRenderState
+  ): void {
+    const canopyDrop = Math.min(44, Math.max(0, (pondTopY - 154) * 0.5));
+    const fracs =
+      width < 680
+        ? [0.08, 0.2, 0.32, 0.68, 0.8, 0.92]
+        : [64 / 960, 152 / 960, 248 / 960, 355 / 960, 608 / 960, 712 / 960, 810 / 960, 898 / 960];
     const rainbow = ['#ff3b6b', '#ff9f1c', '#ffe600', '#06d6a0', '#3a86ff', '#c77dff', '#ff5ea8', '#38d9a9'];
 
-    for (let i = 0; i < xs.length; i++) {
-      const x = xs[i];
-      const yBase = 68 + (i % 2) * 12;
+    for (let i = 0; i < fracs.length; i++) {
+      const x = Math.round(fracs[i] * width);
+      const yBase = 68 + canopyDrop + (i % 2) * 12;
       const swing = Math.sin(state.time * (state.isFever ? 4.2 : 1.7) + i * 0.9) * (state.isFever ? 0.16 : 0.06);
 
       ctx.save();
@@ -514,31 +577,47 @@ export class HippoRenderer {
     }
   }
 
-  private drawPond(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawPond(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    pondTopY: number,
+    railY: number,
+    isPortrait: boolean,
+    state: HippoRenderState
+  ): void {
+    const pondBottomY = railY - 6;
+    const pondH = Math.max(120, pondBottomY - pondTopY);
+
     // Rich olive-emerald zoo water (inspired by photo-1.jpg!)
-    const pondGrad = ctx.createLinearGradient(0, 152, 0, 422);
+    const pondGrad = ctx.createLinearGradient(0, pondTopY - 2, 0, pondBottomY);
     pondGrad.addColorStop(0, '#96a667');
     pondGrad.addColorStop(0.28, '#778f56');
     pondGrad.addColorStop(0.68, '#557249');
     pondGrad.addColorStop(1, '#395238');
     ctx.fillStyle = pondGrad;
-    ctx.fillRect(0, 154, LOGICAL_W, 272);
+    ctx.fillRect(0, pondTopY, width, pondH + 8);
 
     // Subtle mossy stone rim under boulders
     ctx.fillStyle = 'rgba(42, 54, 34, 0.45)';
-    ctx.fillRect(0, 154, LOGICAL_W, 12);
+    ctx.fillRect(0, pondTopY, width, 12);
 
     // Animated caustic olive-gold ripples
     ctx.save();
+    const rowStep = (pondH - 44) / 8;
+    const segCount = width < 680 ? 4 : 6;
+    const wrapSpan = width + 180;
+    const segSpacing = wrapSpan / segCount;
     for (let row = 0; row < 9; row++) {
-      const y = 176 + row * 24;
+      const y = pondTopY + 22 + row * rowStep;
       const amp = 2 + row * 0.4;
       const speed = 1.2 + (row % 3) * 0.35;
       ctx.strokeStyle = row % 2 === 0 ? 'rgba(232, 244, 186, 0.25)' : 'rgba(180, 212, 142, 0.18)';
       ctx.lineWidth = 2 + row * 0.35;
       ctx.lineCap = 'round';
-      for (let seg = 0; seg < 6; seg++) {
-        const x0 = ((seg * 195 + state.time * (18 + row * 4) * (row % 2 === 0 ? 1 : -0.7)) % (LOGICAL_W + 180)) - 90;
+      for (let seg = 0; seg < segCount; seg++) {
+        const rawX =
+          seg * segSpacing + state.time * (18 + row * 4) * (row % 2 === 0 ? 1 : -0.7);
+        const x0 = (((rawX % wrapSpan) + wrapSpan) % wrapSpan) - 90;
         const w = 52 + (seg % 3) * 28 + row * 6;
         const yy = y + Math.sin(state.time * speed + seg + row) * amp;
         ctx.beginPath();
@@ -549,13 +628,21 @@ export class HippoRenderer {
     }
     ctx.restore();
 
-    // Lily pads & pink lotus
-    const pads = [
-      { x: 112, y: 312, rx: 38, ry: 14, rot: 0.12, hasLotus: true },
-      { x: 174, y: 332, rx: 24, ry: 9, rot: -0.2, hasLotus: false },
-      { x: 852, y: 298, rx: 40, ry: 14, rot: -0.1, hasLotus: false },
-      { x: 806, y: 344, rx: 28, ry: 10, rot: 0.25, hasLotus: true },
-    ];
+    // Lily pads & pink lotus tucked cleanly near left/right pond edges on portrait
+    const offsetY = pondTopY - 154;
+    const pads = isPortrait || width < 700
+      ? [
+          { x: 56, y: pondTopY + pondH * 0.62, rx: 32, ry: 12, rot: 0.12, hasLotus: true },
+          { x: 88, y: pondTopY + pondH * 0.78, rx: 21, ry: 8, rot: -0.2, hasLotus: false },
+          { x: width - 64, y: pondTopY + pondH * 0.58, rx: 34, ry: 12, rot: -0.1, hasLotus: false },
+          { x: width - 78, y: pondTopY + pondH * 0.76, rx: 24, ry: 9, rot: 0.25, hasLotus: true },
+        ]
+      : [
+          { x: 112, y: 312 + offsetY, rx: 38, ry: 14, rot: 0.12, hasLotus: true },
+          { x: 174, y: 332 + offsetY, rx: 24, ry: 9, rot: -0.2, hasLotus: false },
+          { x: width - 108, y: 298 + offsetY, rx: 40, ry: 14, rot: -0.1, hasLotus: false },
+          { x: width - 154, y: 344 + offsetY, rx: 28, ry: 10, rot: 0.25, hasLotus: true },
+        ];
     for (const p of pads) {
       const bob = Math.sin(state.time * 1.9 + p.x * 0.03) * 2;
       ctx.save();
@@ -599,10 +686,22 @@ export class HippoRenderer {
     }
   }
 
-  private drawZooSign(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
-    const x = 60;
-    const y = 148;
+  private drawZooSign(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    pondTopY: number,
+    isPortrait: boolean,
+    state: HippoRenderState
+  ): void {
+    const compact = isPortrait || width < 700;
+    const x = compact ? 12 : 60;
+    const y = compact ? pondTopY - 46 : pondTopY - 6;
+    const signScale = compact ? 0.72 : 1.0;
+
     ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(signScale, signScale);
+
     // Subtle rattle during vacuum or tail hazard!
     if (state.mood === 'vacuum_inhale' || state.mood === 'tail_propeller') {
       ctx.translate(Math.sin(state.time * 42) * 2.5, Math.cos(state.time * 38) * 1.5);
@@ -612,11 +711,11 @@ export class HippoRenderer {
     ctx.fillStyle = '#6c472c';
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3;
-    ctx.fillRect(x + 62, y + 66, 18, 86);
-    ctx.strokeRect(x + 62, y + 66, 18, 86);
+    ctx.fillRect(62, 66, 18, 86);
+    ctx.strokeRect(62, 66, 18, 86);
 
     // Slight jaunty angle
-    ctx.translate(x + 71, y + 40);
+    ctx.translate(71, 40);
     ctx.rotate(-0.04);
 
     // Drop shadow
@@ -671,18 +770,33 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawRubberDucky(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawRubberDucky(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    pondTopY: number,
+    isPortrait: boolean,
+    state: HippoRenderState
+  ): void {
     const isPanic = state.mood === 'tail_propeller' || state.mood === 'vacuum_inhale';
-    const baseX = isPanic
-      ? state.mood === 'vacuum_inhale'
-        ? 250 + Math.sin(state.time * 18) * 14
-        : 155 + Math.sin(state.time * 22) * 8
-      : 215 + Math.sin(state.time * 0.8) * 18;
-    const baseY = 232 + Math.sin(state.time * (isPanic ? 11 : 2.6)) * (isPanic ? 7 : 3);
+    const compact = isPortrait || width < 700;
+    const baseX = compact
+      ? isPanic
+        ? state.mood === 'vacuum_inhale'
+          ? width - 86 + Math.sin(state.time * 18) * 10
+          : width - 52 + Math.sin(state.time * 22) * 6
+        : width - 64 + Math.sin(state.time * 0.8) * 10
+      : isPanic
+        ? state.mood === 'vacuum_inhale'
+          ? 250 + Math.sin(state.time * 18) * 14
+          : 155 + Math.sin(state.time * 22) * 8
+        : 215 + Math.sin(state.time * 0.8) * 18;
+    const baseY =
+      pondTopY + (compact ? 94 : 78) + Math.sin(state.time * (isPanic ? 11 : 2.6)) * (isPanic ? 7 : 3);
     const tilt = isPanic ? (state.mood === 'vacuum_inhale' ? 0.55 : -0.45) : Math.sin(state.time * 2.1) * 0.08;
 
     ctx.save();
     ctx.translate(baseX, baseY);
+    if (compact) ctx.scale(-0.92, 0.92); // Face inward toward Kaba-taro from the right edge
     ctx.rotate(tilt);
 
     // Water ripple oval around ducky
@@ -800,21 +914,33 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawShoujoBackdrop(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawShoujoBackdrop(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    railY: number,
+    charScale: number,
+    state: HippoRenderState
+  ): void {
     ctx.save();
-    const g = ctx.createRadialGradient(state.headX, state.headY - 20, 40, state.headX, state.headY - 20, 390);
+    const glowY = state.headY - 20 * charScale;
+    const glowR = 390 * charScale;
+    const g = ctx.createRadialGradient(state.headX, glowY, 40 * charScale, state.headX, glowY, glowR);
     g.addColorStop(0, 'rgba(255, 228, 244, 0.85)');
     g.addColorStop(0.55, 'rgba(255, 166, 208, 0.46)');
     g.addColorStop(1, 'rgba(255, 192, 220, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(state.headX, state.headY - 20, 390, 0, Math.PI * 2);
+    ctx.arc(state.headX, glowY, glowR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Floating cherry blossom petals
+    // Floating cherry blossom petals across full dynamic viewport width
+    const wrapW = width + 40;
+    const maxPy = Math.max(240, railY + 8);
     for (const p of this.shoujoPetals) {
-      const px = ((p.x + state.time * 24 + Math.sin(state.time * 2 + p.phase) * 28) % (LOGICAL_W + 40)) - 20;
-      const py = (p.y + state.time * p.speed) % 440;
+      const scaledX = (p.x / LOGICAL_W) * width;
+      const rawPx = scaledX + state.time * 24 + Math.sin(state.time * 2 + p.phase) * 28;
+      const px = (((rawPx % wrapW) + wrapW) % wrapW) - 20;
+      const py = (p.y + state.time * p.speed) % maxPy;
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate(state.time * p.rotSpeed + p.phase);
@@ -841,7 +967,12 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawHippoCharacter(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawHippoCharacter(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    viewW: number,
+    charScale: number
+  ): void {
     const mood = state.mood;
     const t = state.time;
     const open = clamp(state.mouthOpenAmount, 0, 1);
@@ -949,7 +1080,7 @@ export class HippoRenderer {
     }
 
     // 7. Mood-specific comedy FX overlays attached directly to Kaba-taro!
-    this.drawMoodOverlays(ctx, state);
+    this.drawMoodOverlays(ctx, state, viewW, charScale);
 
     ctx.restore();
   }
@@ -2120,7 +2251,12 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawMoodOverlays(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawMoodOverlays(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    viewW: number,
+    charScale: number
+  ): void {
     const mood = state.mood;
     const t = state.time;
 
@@ -2162,8 +2298,9 @@ export class HippoRenderer {
       ctx.ellipse(sx + 3, sy - 7, 3.2, 1.8, 0.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Dashed white-red comic callout line pointing to magnifying zoom circle
-      const zx = 178;
+      // Dashed white-red comic callout line pointing to magnifying zoom circle (clamped inside viewW!)
+      const maxZx = (viewW - 58 * charScale - state.headX) / (charScale * 1.09);
+      const zx = Math.min(178, maxZx);
       const zy = 14;
       ctx.save();
       ctx.setLineDash([7, 5]);
@@ -2602,38 +2739,50 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawPatioFloor(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
-    // Dark concrete gutter strip tucked cleanly behind/below the tubular rail (y=419..445)
+  private drawPatioFloor(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    railY: number,
+    state: HippoRenderState
+  ): void {
+    const gutterY = railY + 2;
+    const gravelY = railY + 6;
+    const curbY = railY + 16;
+    const patioTopY = curbY + 18;
+    const patioH = Math.max(80, height - patioTopY);
+
+    // Dark concrete gutter strip tucked cleanly behind/below the tubular rail
     ctx.fillStyle = '#6f6557';
-    ctx.fillRect(0, 434, LOGICAL_W, 30);
+    ctx.fillRect(0, gutterY, width, 30);
 
     // Warm sunlit gravel edge behind curb
     ctx.fillStyle = '#8b806d';
-    ctx.fillRect(0, 438, LOGICAL_W, 12);
+    ctx.fillRect(0, gravelY, width, 12);
     ctx.fillStyle = 'rgba(255, 242, 210, 0.25)';
-    for (let x = 22; x < LOGICAL_W; x += 48) {
+    for (let x = 22; x < width; x += 48) {
       ctx.beginPath();
-      ctx.arc(x, 443 + (x % 3) * 2, 2.2, 0, Math.PI * 2);
+      ctx.arc(x, gravelY + 5 + (x % 3) * 2, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Concrete curb lip at y = 450..465
-    const curbGrad = ctx.createLinearGradient(0, 448, 0, 468);
+    // Concrete curb lip right beneath the rail posts
+    const curbGrad = ctx.createLinearGradient(0, curbY, 0, patioTopY + 2);
     curbGrad.addColorStop(0, '#c2b299');
     curbGrad.addColorStop(1, '#8c7e6a');
     ctx.fillStyle = curbGrad;
-    ctx.fillRect(0, 448, LOGICAL_W, 18);
+    ctx.fillRect(0, curbY, width, 18);
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(0, 448);
-    ctx.lineTo(LOGICAL_W, 448);
-    ctx.moveTo(0, 466);
-    ctx.lineTo(LOGICAL_W, 466);
+    ctx.moveTo(0, curbY);
+    ctx.lineTo(width, curbY);
+    ctx.moveTo(0, patioTopY);
+    ctx.lineTo(width, patioTopY);
     ctx.stroke();
 
-    // Clean warm sunlit stone patio below y = 466 (keeps item trays super legible!)
-    const patioGrad = ctx.createLinearGradient(0, 466, 0, LOGICAL_H);
+    // Clean warm sunlit stone patio all the way to bottom `height` (no gaps on tall portrait screens!)
+    const patioGrad = ctx.createLinearGradient(0, patioTopY, 0, height);
     if (state.isFever) {
       patioGrad.addColorStop(0, '#ffe4a8');
       patioGrad.addColorStop(1, '#f4c078');
@@ -2642,30 +2791,43 @@ export class HippoRenderer {
       patioGrad.addColorStop(1, '#d3bc98');
     }
     ctx.fillStyle = patioGrad;
-    ctx.fillRect(0, 466, LOGICAL_W, LOGICAL_H - 466);
+    ctx.fillRect(0, patioTopY, width, patioH);
 
     // Very subtle tile seams for warm grounded perspective
     ctx.strokeStyle = 'rgba(130, 102, 72, 0.16)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, 534);
-    ctx.lineTo(LOGICAL_W, 534);
-    for (let x = -80; x <= LOGICAL_W + 80; x += 120) {
-      ctx.moveTo(x, 466);
-      ctx.lineTo(x + (x - LOGICAL_W / 2) * 0.22, LOGICAL_H);
+    for (let ty = patioTopY + 68; ty < height; ty += 84) {
+      ctx.moveTo(0, ty);
+      ctx.lineTo(width, ty);
+    }
+    for (let x = -80; x <= width + 80; x += 120) {
+      ctx.moveTo(x, patioTopY);
+      ctx.lineTo(x + (x - width / 2) * 0.22 * (patioH / 134), height);
     }
     ctx.stroke();
 
     // Soft cast shadow of the railing onto the patio
-    const shGrad = ctx.createLinearGradient(0, 466, 0, 492);
+    const shGrad = ctx.createLinearGradient(0, patioTopY, 0, patioTopY + 26);
     shGrad.addColorStop(0, 'rgba(62, 42, 24, 0.28)');
     shGrad.addColorStop(1, 'rgba(62, 42, 24, 0)');
     ctx.fillStyle = shGrad;
-    ctx.fillRect(0, 466, LOGICAL_W, 26);
+    ctx.fillRect(0, patioTopY, width, 26);
   }
 
-  private drawBrownRailing(ctx: CanvasRenderingContext2D, _state: HippoRenderState): void {
+  private drawBrownRailing(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    railY: number,
+    isPortrait: boolean,
+    _state: HippoRenderState
+  ): void {
     ctx.save();
+
+    const mainThickness = isPortrait ? 24 : RAIL_THICKNESS;
+    const leftPostX = Math.round(width * 0.12);
+    const rightPostX = Math.round(width * 0.88);
+    const sideBackY = railY - 32;
 
     // Side angled brace pipes echoing photo-1.jpg's tubular steel zoo railing!
     const drawPipe = (x1: number, y1: number, x2: number, y2: number, thickness: number) => {
@@ -2699,7 +2861,7 @@ export class HippoRenderer {
     };
 
     // Vertical mounting posts anchored down onto concrete curb
-    for (const px of [126, 834]) {
+    for (const px of [leftPostX, rightPostX]) {
       const postGrad = ctx.createLinearGradient(px - 14, 0, px + 14, 0);
       postGrad.addColorStop(0, '#3e2112');
       postGrad.addColorStop(0.32, '#aa6f4b');
@@ -2708,26 +2870,27 @@ export class HippoRenderer {
       ctx.fillStyle = postGrad;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 3;
-      ctx.fillRect(px - 14, RAIL_Y, 28, 30);
-      ctx.strokeRect(px - 14, RAIL_Y, 28, 30);
+      ctx.fillRect(px - 14, railY, 28, 30);
+      ctx.strokeRect(px - 14, railY, 28, 30);
 
       // Anchor flange plate
       ctx.fillStyle = '#5c341f';
-      roundedRectPath(ctx, px - 24, 456, 48, 11, 3);
+      roundedRectPath(ctx, px - 24, railY + 24, 48, 11, 3);
       ctx.fill();
       ctx.stroke();
     }
 
     // Main horizontal glossy brown tubular front zoo rail!
-    drawPipe(-14, RAIL_Y, LOGICAL_W + 14, RAIL_Y, RAIL_THICKNESS);
+    drawPipe(-14, railY, width + 14, railY, mainThickness);
 
     // Subtle angled corner perspective rails right & left (echoing photo-1.jpg!)
-    drawPipe(126, RAIL_Y + 2, -20, 400, 22);
-    drawPipe(834, RAIL_Y + 2, LOGICAL_W + 20, 400, 22);
+    drawPipe(leftPostX, railY + 2, -20, sideBackY, isPortrait ? 20 : 22);
+    drawPipe(rightPostX, railY + 2, width + 20, sideBackY, isPortrait ? 20 : 22);
 
     // Welded rounded joint collars at intersections
-    for (const px of [126, 834]) {
-      const cg = ctx.createRadialGradient(px - 4, RAIL_Y - 5, 2, px, RAIL_Y, 20);
+    const collarR = isPortrait ? 15 : 17;
+    for (const px of [leftPostX, rightPostX]) {
+      const cg = ctx.createRadialGradient(px - 4, railY - 5, 2, px, railY, 20);
       cg.addColorStop(0, '#d8aa86');
       cg.addColorStop(0.45, '#8c5334');
       cg.addColorStop(1, '#442414');
@@ -2735,7 +2898,7 @@ export class HippoRenderer {
       ctx.strokeStyle = INK;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(px, RAIL_Y, 17, 0, Math.PI * 2);
+      ctx.arc(px, railY, collarR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -2743,7 +2906,12 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawRailingChinOverlap(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawRailingChinOverlap(
+    ctx: CanvasRenderingContext2D,
+    railY: number,
+    charScale: number,
+    state: HippoRenderState
+  ): void {
     // Authentic photo-1.jpg touch: wet contact shadow + glossy moisture droplets on top of brown rail!
     const open = clamp(state.mouthOpenAmount, 0, 1);
     const restingLow =
@@ -2753,28 +2921,44 @@ export class HippoRenderer {
       open > 0.55;
     if (!restingLow) return;
 
+    const railTop = railY - 13 * charScale;
     ctx.save();
     // Wet shadow cast onto top of the brown tubular pipe directly under Kaba-taro's jaw
     ctx.fillStyle = 'rgba(35, 18, 12, 0.36)';
     ctx.beginPath();
-    ctx.ellipse(state.headX, RAIL_TOP + 8, 96, 8.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(state.headX, railTop + 8 * charScale, 96 * charScale, 8.5 * charScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Subtle glistening saliva/water beads on the rail top edge
     ctx.fillStyle = 'rgba(235, 248, 255, 0.42)';
     for (const dx of [-42, -8, 26, 54]) {
       ctx.beginPath();
-      ctx.ellipse(state.headX + dx, RAIL_TOP + 5, 4.5, 2, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        state.headX + dx * charScale,
+        railTop + 5 * charScale,
+        4.5 * charScale,
+        2 * charScale,
+        0,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
     }
     ctx.restore();
   }
 
-  private drawFeverConfetti(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawFeverConfetti(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    railY: number,
+    state: HippoRenderState
+  ): void {
+    const maxY = Math.max(260, railY + 23);
     ctx.save();
     for (const c of this.feverConfetti) {
-      const x = ((c.x + Math.sin(state.time * 2.5 + c.phase) * 32) + LOGICAL_W) % LOGICAL_W;
-      const y = (c.y + state.time * c.speed) % 455;
+      const scaledX = (c.x / LOGICAL_W) * width;
+      const x = (((scaledX + Math.sin(state.time * 2.5 + c.phase) * 32) % width) + width) % width;
+      const y = (c.y + state.time * c.speed) % maxY;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(state.time * c.rotSpeed + c.phase);
@@ -2805,28 +2989,46 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawCravingBubble(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawCravingBubble(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    isPortrait: boolean,
+    charScale: number,
+    state: HippoRenderState
+  ): void {
     const bob = Math.sin(state.time * 3.6) * 5;
-    const bx = state.headX - 248;
-    const by = state.headY - 128 + bob;
+    const bubbleScale = isPortrait ? 0.82 : 1.0;
+    const rawBx = state.headX - 248 * charScale;
+    const rawBy = state.headY - 128 * charScale + bob;
+    const bx = clamp(rawBx, 64, width - 64);
+    const by = Math.max(isPortrait ? 78 : 54, rawBy);
+
+    // Anchor trailing thought puffs smoothly between bubble and Kaba-taro's brow
+    const targetX = state.headX - 110 * charScale;
+    const targetY = state.headY - 94 * charScale;
 
     ctx.save();
-    // Little trailing thought puffs pointing to Kaba-taro's head
-    for (const [ox, oy, r] of [
-      [58, 42, 10],
-      [78, 58, 6.5],
+    if (isPortrait && state.aimingTrap) {
+      ctx.globalAlpha = 0.25;
+    }
+    for (const [frac, r] of [
+      [0.42, 10 * bubbleScale],
+      [0.64, 6.5 * bubbleScale],
     ]) {
+      const px = bx + (targetX - bx) * frac;
+      const py = by + (targetY - by) * frac;
       ctx.fillStyle = '#fffdf5';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(bx + ox, by + oy, r, 0, Math.PI * 2);
+      ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
     // Main comic thought cloud
     ctx.translate(bx, by);
+    ctx.scale(bubbleScale, bubbleScale);
     ctx.fillStyle = '#fffdf5';
     ctx.strokeStyle = state.craving === 'tiny_diet' ? '#2fb344' : state.craving === 'toothbrush' ? '#228be6' : '#e8590c';
     ctx.lineWidth = 3.8;
@@ -2915,15 +3117,23 @@ export class HippoRenderer {
     }
   }
 
-  private drawUmbrellaShield(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawUmbrellaShield(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    railY: number,
+    charScale: number,
+    state: HippoRenderState
+  ): void {
     // Bold colorful Japanese wagasa / vinyl zoo umbrella shield popping right in front of the player!
     const t = state.time;
-    const ux = LOGICAL_W * 0.5;
-    const uy = 422;
     const r = 178;
+    const maxPad = r * charScale + 12;
+    const ux = maxPad <= width - maxPad ? clamp(state.headX, maxPad, width - maxPad) : width * 0.5;
+    const uy = railY - 10 * charScale;
 
     ctx.save();
     ctx.translate(ux, uy + Math.sin(t * 14) * 3);
+    ctx.scale(charScale, charScale);
 
     // Comic cyan/gold shield barrier arc halo
     ctx.strokeStyle = `rgba(116, 242, 255, ${0.55 + Math.sin(t * 18) * 0.25})`;

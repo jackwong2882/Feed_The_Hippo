@@ -27,6 +27,8 @@ export const STAGES: StageConfig[] = [
     tailHazardIntervalSec: 0, // Calm morning — no tail helicopter until Stage 2
     conveyorSpeed: 0,
     dietCravingChance: 0.18,
+    hippoMoveAmp: 85,
+    hippoMoveSpeed: 1.05,
   },
   {
     // Stage 2: Influencer Invasion — moving kaiten conveyor belt & smartphone traps
@@ -51,6 +53,8 @@ export const STAGES: StageConfig[] = [
     tailHazardIntervalSec: 21,
     conveyorSpeed: 38,
     dietCravingChance: 0.24,
+    hippoMoveAmp: 150,
+    hippoMoveSpeed: 1.45,
   },
   {
     // Stage 3: National TV Hippo Eating Championship — fast belt, fake-outs & tail hazards
@@ -75,6 +79,8 @@ export const STAGES: StageConfig[] = [
     tailHazardIntervalSec: 15,
     conveyorSpeed: 64,
     dietCravingChance: 0.28,
+    hippoMoveAmp: 205,
+    hippoMoveSpeed: 1.85,
   },
 ];
 
@@ -100,6 +106,8 @@ export const ENDLESS_STAGE_CONFIG: StageConfig = {
   tailHazardIntervalSec: 19,
   conveyorSpeed: 48,
   dietCravingChance: 0.25,
+  hippoMoveAmp: 95,
+  hippoMoveSpeed: 1.15,
 };
 
 export function getStageConfig(stageNumber: number): StageConfig {
@@ -116,6 +124,8 @@ export function getEndlessConfig(elapsedSec: number): StageConfig {
     tailHazardIntervalSec: Math.max(12, 22 - ramp * 9),
     conveyorSpeed: 36 + ramp * 44,
     dietCravingChance: 0.22 + ramp * 0.08,
+    hippoMoveAmp: 95 + ramp * 125,
+    hippoMoveSpeed: 1.15 + ramp * 0.95,
   };
 }
 
