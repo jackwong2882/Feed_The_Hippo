@@ -1,20 +1,34 @@
 import { SoundEngine } from '../audio/SoundEngine';
 import { GagEffects } from '../effects/GagEffects';
+import { BystanderRenderer } from '../hippo/BystanderRenderer';
 import { HippoRenderer } from '../hippo/HippoRenderer';
-import { getGagVoiceLine, getReactionCopy, getUiText } from '../i18n/locales';
+import {
+  getBystanderSpeech,
+  getDirectorCardTag,
+  getDirectorMissionCopy,
+  getGagVoiceLine,
+  getReactionCopy,
+  getUiText,
+} from '../i18n/locales';
 import { drawItemIcon, ITEM_CATALOG } from '../items/ItemCatalog';
 import type {
+  BystanderRenderState,
   ChaosPropId,
   CravingType,
+  DirectorMissionKind,
+  DirectorMissionSnapshot,
   GameMode,
   HippoMood,
   HippoRenderState,
   HudSnapshot,
+  InfluencerPose,
   ItemDefinition,
   ItemId,
   Language,
   MicroEventKind,
+  NpcId,
   StageConfig,
+  TanakaPose,
   ThrownItem,
   TraySlot,
 } from '../types';
@@ -29,6 +43,26 @@ const MICRO_EVENT_INTERVAL_SEC = 13.0;
 const MICRO_EVENT_DURATION_SEC = 6.5;
 const AUTO_SWALLOW_SEC = 4.6;
 const WIND_ACCEL_X = 340;
+const MISSION_INITIAL_COOLDOWN_SEC = 1.8;
+
+interface DirectorMissionDef {
+  kind: DirectorMissionKind;
+  duration: number;
+  rewardScore: number;
+  requiredItem?: ItemId;
+}
+
+const DIRECTOR_MISSIONS: readonly DirectorMissionDef[] = [
+  { kind: 'burn_tanaka_wig', duration: 14, rewardScore: 750, requiredItem: 'wasabi' },
+  { kind: 'feed_influencer_phone', duration: 14, rewardScore: 800, requiredItem: 'smartphone' },
+  { kind: 'stuff_cheek_gulp', duration: 16, rewardScore: 850 },
+  { kind: 'sneeze_blast_npc', duration: 13, rewardScore: 700 },
+  { kind: 'tiny_seed_rage', duration: 13, rewardScore: 650, requiredItem: 'tiny_seed' },
+  { kind: 'pelt_bystander', duration: 12, rewardScore: 650 },
+  { kind: 'sour_lemon_face', duration: 13, rewardScore: 650, requiredItem: 'lemon' },
+  { kind: 'sparkle_dentist', duration: 13, rewardScore: 700, requiredItem: 'toothbrush' },
+];
+
 const MICRO_EVENT_ROTATION: readonly MicroEventKind[] = [
   'plover_bird',
   'wind_gust',
@@ -95,6 +129,7 @@ export class GameEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly hippo: HippoRenderer;
+  private readonly bystanders: BystanderRenderer;
   private readonly sound: SoundEngine;
   private readonly effects: GagEffects;
   private readonly hud: HudController;
@@ -206,6 +241,20 @@ export class GameEngine {
   private nextMicroEventIdx = 0;
   private windDir = 0;
 
+  // Direction A: Bystander Victim NPCs & 8-Mission Director Kanpe Scheduler
+  private tanakaPose: TanakaPose = 'idle';
+  private tanakaTimer = 0;
+  private tanakaSpeech = '';
+  private influencerPose: InfluencerPose = 'idle';
+  private influencerTimer = 0;
+  private influencerSpeech = '';
+  private viewerCountK = 6.0;
+  private directorMission: DirectorMissionSnapshot | null = null;
+  private missionsCleared = 0;
+  private missionCooldown = MISSION_INITIAL_COOLDOWN_SEC;
+  private missionResultTimer = 0;
+  private lastMissionKind: DirectorMissionKind | null = null;
+
   // Visual clock
   private time = 0;
   private titleMoodTimer = 2.6;
@@ -227,6 +276,7 @@ export class GameEngine {
     this.ctx = context;
 
     this.hippo = new HippoRenderer();
+    this.bystanders = new BystanderRenderer();
     this.sound = new SoundEngine();
     this.effects = new GagEffects();
 
@@ -260,7 +310,19 @@ export class GameEngine {
   }
 
   private get baseHeadY(): number {
+    if (this.phase === 'title' && this.isPortrait) {
+      return Math.round(this.logicalH * 0.39);
+    }
     return this.isPortrait ? Math.round(this.logicalH * 0.35) : 285;
+  }
+
+  private get trapZoneY(): number {
+    return this.headY - (this.isPortrait ? 48 : 36);
+  }
+
+  private get trapZonePositions(): readonly [number, number] {
+    const leftX = this.isPortrait ? 64 : 115;
+    return [leftX, this.logicalW - leftX];
   }
 
   private get headX(): number {
@@ -476,6 +538,20 @@ export class GameEngine {
     this.microEventCooldown = MICRO_EVENT_INTERVAL_SEC;
     this.windDir = 0;
     this.effects.setWindEffect(0);
+
+    // Direction A: Bystander Victim NPCs & Director Kanpe Missions
+    this.tanakaPose = 'idle';
+    this.tanakaTimer = 0;
+    this.tanakaSpeech = '';
+    this.influencerPose = 'idle';
+    this.influencerTimer = 0;
+    this.influencerSpeech = '';
+    this.viewerCountK = 6.0;
+    this.directorMission = null;
+    this.missionsCleared = 0;
+    this.missionCooldown = MISSION_INITIAL_COOLDOWN_SEC;
+    this.missionResultTimer = 0;
+    this.lastMissionKind = null;
   }
 
   private startGame(mode: GameMode, stageNumber?: number): void {
@@ -588,6 +664,12 @@ export class GameEngine {
       tinySeedStreak: this.tinySeedStreak,
       isDietBonus: false,
     });
+    if (this.tanakaTimer > 0 && this.tanakaPose !== 'idle') {
+      this.tanakaSpeech = getBystanderSpeech(this.lang, 'tanaka', this.tanakaPose);
+    }
+    if (this.influencerTimer > 0 && this.influencerPose !== 'idle') {
+      this.influencerSpeech = getBystanderSpeech(this.lang, 'influencer', this.influencerPose);
+    }
     this.pushHudSnapshot(true);
   }
 
@@ -659,6 +741,7 @@ export class GameEngine {
 
       this.mood = 'mouth_open';
       this.moodTimer = 0;
+      this.triggerNpc('tanaka', 'mud_splashed', 2.2);
       this.scheduleNextTailHazard();
     } else {
       this.sound.playSfx('boing');
@@ -695,7 +778,11 @@ export class GameEngine {
     }
 
     let bias: { itemId: ItemId; multiplier: number } | undefined;
-    if (this.hasDirtyTeeth && !used.has('toothbrush')) {
+    const missionItem =
+      this.directorMission?.status === 'active' ? this.directorMission.requiredItem : undefined;
+    if (missionItem && !used.has(missionItem)) {
+      bias = { itemId: missionItem, multiplier: 6.0 };
+    } else if (this.hasDirtyTeeth && !used.has('toothbrush')) {
       bias = { itemId: 'toothbrush', multiplier: 5.5 };
     } else if (this.craving === 'tiny_diet' && !used.has('tiny_seed')) {
       bias = { itemId: 'tiny_seed', multiplier: 4.5 };
@@ -801,6 +888,175 @@ export class GameEngine {
     }
   }
 
+  private getBystanderRenderState(): BystanderRenderState {
+    const railY = Math.round(this.headY + 147 * (this.isPortrait ? 0.86 : 1.0));
+    return {
+      tanakaPose: this.tanakaPose,
+      tanakaTimer: this.tanakaTimer,
+      tanakaSpeech: this.tanakaSpeech,
+      influencerPose: this.influencerPose,
+      influencerTimer: this.influencerTimer,
+      influencerSpeech: this.influencerSpeech,
+      viewerCountK: this.viewerCountK,
+      isPortrait: this.isPortrait,
+      isFever: this.isFever,
+      railY,
+      time: this.time,
+    };
+  }
+
+  private triggerNpc(npc: NpcId, pose: TanakaPose | InfluencerPose, durationSec = 2.8): void {
+    const speech = getBystanderSpeech(this.lang, npc, pose);
+    if (npc === 'tanaka') {
+      this.tanakaPose = pose as TanakaPose;
+      this.tanakaTimer = durationSec;
+      this.tanakaSpeech = speech;
+    } else {
+      this.influencerPose = pose as InfluencerPose;
+      this.influencerTimer = durationSec;
+      this.influencerSpeech = speech;
+      if (pose === 'phone_stolen' || pose === 'viral_hype') {
+        this.viewerCountK = 99.9;
+      } else if (pose === 'mud_splashed') {
+        this.viewerCountK = 2.4;
+      }
+    }
+  }
+
+  private ensureMissionItemOnDeck(requiredItem: ItemId): void {
+    if (this.traySlots.length === 0) return;
+    if (this.traySlots.some((s) => s.def.id === requiredItem)) return;
+
+    const isCravedId = (id: ItemId): boolean =>
+      (this.craving === 'toothbrush' && id === 'toothbrush') ||
+      (this.craving === 'tiny_diet' && id === 'tiny_seed') ||
+      id === 'golden_melon';
+
+    const notDragged = this.traySlots.filter((s) => this.drag?.slotIndex !== s.slotIndex);
+    const pool = notDragged.length > 0 ? notDragged : this.traySlots;
+    const nonCraved = pool.filter((s) => !isCravedId(s.def.id));
+    const pickPool = nonCraved.length > 0 ? nonCraved : pool;
+    const target = pickPool[Math.floor(Math.random() * pickPool.length)] ?? pickPool[0];
+    if (!target) return;
+
+    target.def = ITEM_CATALOG[requiredItem];
+    target.cooldown = 0;
+    this.slotBounceTimers[target.slotIndex] = 0.65;
+  }
+
+  private startNextDirectorMission(): void {
+    const pool = DIRECTOR_MISSIONS.filter((m) => m.kind !== this.lastMissionKind);
+    const def = pool[Math.floor(Math.random() * pool.length)] ?? DIRECTOR_MISSIONS[0];
+    this.lastMissionKind = def.kind;
+    this.directorMission = {
+      kind: def.kind,
+      timeLeft: def.duration,
+      duration: def.duration,
+      rewardScore: def.rewardScore,
+      progress: 0,
+      goal: 1,
+      requiredItem: def.requiredItem,
+      status: 'active',
+    };
+    if (def.requiredItem) {
+      this.ensureMissionItemOnDeck(def.requiredItem);
+    }
+    const copy = getDirectorMissionCopy(this.lang, def.kind);
+    this.sound.playSfx('hyoshigi');
+    this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'mission_new'), 'hype');
+    this.spawnPop(`${copy.badge} ${copy.title}`, this.logicalW * 0.5, this.headY - 118, '#ffd60a');
+    this.pushHudSnapshot(true);
+  }
+
+  private notifyMissionEvent(kind: DirectorMissionKind): void {
+    if (this.phase !== 'playing') return;
+    const m = this.directorMission;
+    if (!m || m.status !== 'active' || m.kind !== kind) return;
+    m.progress = Math.min(m.goal, m.progress + 1);
+    if (m.progress >= m.goal) {
+      this.completeDirectorMission();
+    } else {
+      this.pushHudSnapshot(true);
+    }
+  }
+
+  private completeDirectorMission(): void {
+    const m = this.directorMission;
+    if (!m || m.status !== 'active') return;
+    m.status = 'cleared';
+    m.progress = m.goal;
+    this.missionResultTimer = 1.8;
+    this.missionCooldown = 3.2;
+    this.missionsCleared += 1;
+
+    const gained = this.addScore(m.rewardScore);
+    this.satisfaction = Math.min(100, this.satisfaction + 12);
+    this.bloodSweat = Math.max(0, this.bloodSweat - 12);
+    this.viewerCountK = 99.9;
+
+    // Keep any fresh slapstick victim pose visible during the CLEAR banner before cheering!
+    if (this.tanakaPose === 'idle' || this.tanakaPose === 'cheering') {
+      this.triggerNpc('tanaka', 'cheering', 2.4);
+    } else {
+      const prevTanaka = this.tanakaPose;
+      this.schedule(1800, () => {
+        if (this.phase === 'playing' && this.tanakaPose === prevTanaka) {
+          this.triggerNpc('tanaka', 'cheering', 1.8);
+        }
+      });
+    }
+    if (this.influencerPose === 'idle' || this.influencerPose === 'viral_hype') {
+      this.triggerNpc('influencer', 'viral_hype', 2.4);
+    } else {
+      const prevInfluencer = this.influencerPose;
+      this.schedule(1800, () => {
+        if (this.phase === 'playing' && this.influencerPose === prevInfluencer) {
+          this.triggerNpc('influencer', 'viral_hype', 1.8);
+        }
+      });
+    }
+
+    this.sound.playSfx('audience_laugh');
+    this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'mission_clear'), 'hype');
+    this.effects.triggerParticles('sparkles', this.headX, this.headY - 12);
+    const copy = getDirectorMissionCopy(this.lang, m.kind);
+    const clearBanner = `${copy.clearShout} +${gained}`;
+    this.effects.triggerMangaImpact(clearBanner, 'fever', this.headX, this.headY - 82);
+    this.spawnPop(clearBanner, this.logicalW * 0.5, this.headY - 116, '#ffd60a');
+    this.telopMain = clearBanner;
+    this.pushHudSnapshot(true);
+  }
+
+  private triggerPondSplash(
+    item: ThrownItem,
+    rawX: number,
+    rawY: number,
+    ui: ReturnType<typeof getUiText>,
+  ): void {
+    const splashX = Math.max(36, Math.min(this.logicalW - 36, rawX));
+    const splashY = Math.min(rawY, this.beltTopY - 35);
+    this.effects.triggerParticles('water_splash', splashX, splashY);
+    item.consumed = true;
+
+    if (this.isTrapForCurrentState(item.def) && this.mode !== 'sandbox') {
+      const gained = this.addScore(50);
+      this.combo += 1;
+      this.successfulThrows += 1;
+      this.trapDisposalHintShown = true;
+      this.bloodSweat = Math.max(0, this.bloodSweat - 6);
+      this.sound.playSfx('shield_ok');
+      const bonusLabel = ui.pondSafeBonus.replace('+50', `+${gained}`);
+      this.spawnPop(bonusLabel, splashX, Math.max(92, splashY - 40), '#00d4ff');
+      this.telopMain = bonusLabel;
+    } else if (!this.isTrapForCurrentState(item.def)) {
+      this.sound.playSfx('boing');
+      if (!this.isFever && this.mode !== 'sandbox') {
+        this.combo = 0;
+      }
+      this.spawnPop(ui.pondMissFood, splashX, Math.max(92, splashY - 36), '#38bdf8');
+    }
+  }
+
   private handleNostrilPoke(px: number, py: number): void {
     this.nostrilTwitch = 1.0;
     this.nostrilPokeCount += 1;
@@ -857,6 +1113,8 @@ export class GameEngine {
     this.spawnPop(sneezeLabel, hx, hy - 106, '#a3e635');
     this.telopMain = sneezeLabel;
     this.setMood('balloon_shock', 1.1);
+    this.triggerNpc('tanaka', 'sneeze_blown', 3.2);
+    this.notifyMissionEvent('sneeze_blast_npc');
     this.pushHudSnapshot(true);
   }
 
@@ -904,6 +1162,9 @@ export class GameEngine {
             : `MEGA GULP ×${mult}! +${gained}`;
       this.spawnPop(gulpPop, hx, hy - 108, '#ffd60a');
       this.telopMain = gulpPop;
+      this.triggerNpc('tanaka', 'cheering', 2.4);
+      this.triggerNpc('influencer', 'viral_hype', 2.4);
+      this.notifyMissionEvent('stuff_cheek_gulp');
     } else {
       this.spawnPop(`+${gained}`, hx, hy - 96, '#2ecc71');
     }
@@ -1336,6 +1597,8 @@ export class GameEngine {
           : 'OVERSTUFF GATLING SPIT!!';
     this.effects.triggerMangaImpact(spitText, 'tsukkomi', hx, hy - 74);
     this.spawnPop(spitText, hx, hy - 104, '#ff9f1c');
+    this.triggerNpc('tanaka', 'sneeze_blown', 2.8);
+    this.triggerNpc('influencer', 'bonked', 2.6);
     this.setMood('balloon_shock', 1.2);
     this.telopMain = spitText;
   }
@@ -1477,6 +1740,8 @@ export class GameEngine {
         this.effects.triggerHarisenSlap(this.headX + 60, this.headY - 8);
         this.effects.triggerScreenShake(9, 0.35);
         this.effects.addScreenSplatter('seed_crack', 0.5 + (Math.random() - 0.5) * 0.16, 0.42);
+        this.triggerNpc('influencer', 'seed_sniped', 3.0);
+        this.notifyMissionEvent('tiny_seed_rage');
 
         if (willEruptRage) {
           this.bloodSweat = 100;
@@ -1538,6 +1803,7 @@ export class GameEngine {
         this.effects.triggerMangaImpact(copy.mangaFx, 'happy', hx, hy - 76);
         this.spawnPop(`+${gained} ✨`, hx, hy - 102, '#00a8e8');
         this.setMood('shoujo_sparkle', 2.0);
+        this.notifyMissionEvent('sparkle_dentist');
         break;
       }
 
@@ -1560,6 +1826,8 @@ export class GameEngine {
         const copy = getReactionCopy(this.lang, 'spicy_fire');
         this.effects.triggerMangaImpact(copy.mangaFx, 'danger', hx, hy - 72);
         this.setMood('spicy_fire', 1.75);
+        this.triggerNpc('tanaka', 'wig_burned', 3.4);
+        this.notifyMissionEvent('burn_tanaka_wig');
         break;
       }
 
@@ -1579,6 +1847,7 @@ export class GameEngine {
         const copy = getReactionCopy(this.lang, 'sour_pucker');
         this.effects.triggerMangaImpact(copy.mangaFx, 'tsukkomi', hx, hy - 70);
         this.setMood('sour_pucker', 1.65);
+        this.notifyMissionEvent('sour_lemon_face');
         break;
       }
 
@@ -1592,6 +1861,9 @@ export class GameEngine {
         const copy = getReactionCopy(this.lang, 'phone_burp');
         this.effects.triggerMangaImpact(copy.mangaFx, 'fever', hx, hy - 72);
         this.setMood('phone_burp', 1.9);
+        this.viewerCountK = 99.9;
+        this.triggerNpc('influencer', 'phone_stolen', 3.8);
+        this.notifyMissionEvent('feed_influencer_phone');
         break;
       }
 
@@ -1750,6 +2022,8 @@ export class GameEngine {
       eventTimeLeft: Math.max(0, this.eventTimeLeft),
       stuffedCount: this.stuffedItems.length,
       hasScreenMess: this.effects.hasScreenMess(),
+      directorMission: this.directorMission ? { ...this.directorMission } : null,
+      missionsCleared: this.missionsCleared,
     };
   }
 
@@ -2044,6 +2318,55 @@ export class GameEngine {
       }
     }
 
+    // Flanking bystander NPC timers & live viewer counter drift
+    if (this.tanakaTimer > 0) {
+      this.tanakaTimer -= dt;
+      if (this.tanakaTimer <= 0) {
+        this.tanakaTimer = 0;
+        this.tanakaPose = 'idle';
+        this.tanakaSpeech = '';
+      }
+    }
+    if (this.influencerTimer > 0) {
+      this.influencerTimer -= dt;
+      if (this.influencerTimer <= 0) {
+        this.influencerTimer = 0;
+        this.influencerPose = 'idle';
+        this.influencerSpeech = '';
+      }
+    }
+    if (this.influencerPose === 'idle' && Math.abs(this.viewerCountK - 6.0) > 0.05) {
+      if (this.viewerCountK > 6.0) {
+        this.viewerCountK = Math.max(6.0, this.viewerCountK - dt * 8.5);
+      } else {
+        this.viewerCountK = Math.min(6.0, this.viewerCountK + dt * 1.4);
+      }
+    }
+
+    // 8-Mission Variety Director Kanpe Cue-Card scheduler (variety, endless & sandbox!)
+    if (this.directorMission === null) {
+      this.missionCooldown -= dt;
+      if (this.missionCooldown <= 0) {
+        this.startNextDirectorMission();
+      }
+    } else if (this.directorMission.status === 'active') {
+      this.directorMission.timeLeft = Math.max(0, this.directorMission.timeLeft - dt);
+      if (this.directorMission.timeLeft <= 0) {
+        this.directorMission.status = 'failed';
+        this.missionResultTimer = 1.8;
+        this.missionCooldown = 3.0;
+        this.sound.playSfx('chin');
+        this.pushHudSnapshot(true);
+      }
+    } else {
+      this.missionResultTimer -= dt;
+      this.missionCooldown -= dt;
+      if (this.missionResultTimer <= 0) {
+        this.directorMission = null;
+        this.pushHudSnapshot(true);
+      }
+    }
+
     // Conveyor belt scroll & tray cooldowns
     if (this.stageConfig.conveyorSpeed > 0) {
       this.beltScroll = (this.beltScroll + this.stageConfig.conveyorSpeed * dt) % this.beltSpan;
@@ -2100,6 +2423,9 @@ export class GameEngine {
           this.effects.addScreenSplatter('mud_blob', 0.36, 0.45);
           this.effects.addScreenSplatter('mud_blob', 0.64, 0.52);
           this.effects.triggerScreenShake(16, 0.55);
+          this.viewerCountK = 2.4;
+          this.triggerNpc('tanaka', 'mud_splashed', 3.4);
+          this.triggerNpc('influencer', 'mud_splashed', 3.4);
           this.mood = 'mouth_open';
           this.moodTimer = 0;
           this.scheduleNextTailHazard();
@@ -2360,6 +2686,60 @@ export class GameEngine {
           this.handleItemConsumption(item, isPerfect);
         }
 
+        // Raised pond trap disposal ring check (skipped during pelt_bystander so traps can bonk NPCs!)
+        if (!item.bounced && !item.consumed && this.isTrapForCurrentState(item.def) && item.vy > 0) {
+          const isPeltMission =
+            this.directorMission?.status === 'active' &&
+            this.directorMission.kind === 'pelt_bystander';
+          if (!isPeltMission) {
+            const [leftZoneX, rightZoneX] = this.trapZonePositions;
+            const zoneY = this.trapZoneY;
+            const zoneR = this.isPortrait ? 48 : 54;
+            const inTrapRing =
+              Math.hypot(item.x - leftZoneX, item.y - zoneY) <= zoneR ||
+              Math.hypot(item.x - rightZoneX, item.y - zoneY) <= zoneR;
+            if (inTrapRing) {
+              this.triggerPondSplash(item, item.x, zoneY, ui);
+            }
+          }
+        }
+
+        // Direct hit on flanking bystander victim NPCs (Zookeeper Tanaka & Streamer 6K-Chan)!
+        if (!item.bounced && !item.consumed) {
+          const hitboxes = this.bystanders.getHitboxes(
+            this.logicalW,
+            this.logicalH,
+            this.getBystanderRenderState(),
+          );
+          for (const hb of hitboxes) {
+            if (Math.hypot(item.x - hb.x, item.y - hb.y) <= hb.radius + item.def.radius * 0.55) {
+              item.bounced = true;
+              item.vx = (hb.id === 'tanaka' ? -1 : 1) * (190 + Math.random() * 90);
+              item.vy = -310;
+              item.vRot = hb.id === 'tanaka' ? -11 : 11;
+              const gained = this.addScore(120);
+              const bonkLabel =
+                this.lang === 'zh'
+                  ? `誤中副車! +${gained}`
+                  : this.lang === 'ja'
+                    ? `流れ弾直撃! +${gained}`
+                    : `COLLATERAL BONK! +${gained}`;
+              this.spawnPop(bonkLabel, hb.x, hb.y - hb.radius - 16, '#fb7185');
+              this.triggerNpc(hb.id, 'bonked', 2.8);
+              this.sound.playSfx('bonk');
+              this.sound.playSfx('audience_laugh');
+              this.sound.speakGagVoice(
+                this.lang,
+                getGagVoiceLine(this.lang, 'npc_hit'),
+                'tsukkomi',
+              );
+              this.effects.triggerScreenShake(7, 0.25);
+              this.notifyMissionEvent('pelt_bystander');
+              break;
+            }
+          }
+        }
+
         // Pond splash check: item clears railing and misses into pond water or flies out left/right over the pond
         if (!item.bounced && !item.consumed) {
           const fellInPond =
@@ -2368,28 +2748,7 @@ export class GameEngine {
             (item.x < 12 || item.x > this.logicalW - 12) && item.y < this.beltTopY - 20;
 
           if (fellInPond || flewOffOverPond) {
-            const splashX = Math.max(36, Math.min(this.logicalW - 36, item.x));
-            const splashY = Math.min(item.y, this.beltTopY - 35);
-            this.effects.triggerParticles('water_splash', splashX, splashY);
-            item.consumed = true;
-
-            if (this.isTrapForCurrentState(item.def) && this.mode !== 'sandbox') {
-              const gained = this.addScore(50);
-              this.combo += 1;
-              this.successfulThrows += 1;
-              this.trapDisposalHintShown = true;
-              this.bloodSweat = Math.max(0, this.bloodSweat - 6);
-              this.sound.playSfx('shield_ok');
-              const bonusLabel = ui.pondSafeBonus.replace('+50', `+${gained}`);
-              this.spawnPop(bonusLabel, splashX, Math.max(92, splashY - 40), '#00d4ff');
-              this.telopMain = bonusLabel;
-            } else if (!this.isTrapForCurrentState(item.def)) {
-              this.sound.playSfx('boing');
-              if (!this.isFever && this.mode !== 'sandbox') {
-                this.combo = 0;
-              }
-              this.spawnPop(ui.pondMissFood, splashX, Math.max(92, splashY - 36), '#38bdf8');
-            }
+            this.triggerPondSplash(item, item.x, item.y, ui);
           }
         }
       }
@@ -2414,6 +2773,7 @@ export class GameEngine {
     this.snoutPullPointerId = null;
     this.tailHazardActive = false;
     this.tailHazardProgress = 0;
+    this.directorMission = null;
     this.endMicroEvent();
     this.sound.stopBgm();
     if (outcome === 'stage_clear') {
@@ -2454,6 +2814,16 @@ export class GameEngine {
     const state = this.getRenderState();
     this.hippo.renderScene(ctx, this.logicalW, this.logicalH, state);
 
+    // Flanking bystander victim NPCs (Zookeeper Tanaka & Streamer Influencer 6K-Chan)
+    if (this.phase === 'playing') {
+      this.bystanders.renderBystanders(
+        ctx,
+        this.logicalW,
+        this.logicalH,
+        this.getBystanderRenderState(),
+      );
+    }
+
     // Pulsing pond drop zones & mouth warning when aiming a trap
     if (this.phase === 'playing' && state.aimingTrap) {
       this.renderTrapDisposalZones(ctx);
@@ -2489,10 +2859,10 @@ export class GameEngine {
 
   private renderTrapDisposalZones(ctx: CanvasRenderingContext2D): void {
     const pulse = 1 + Math.sin(this.time * 10) * 0.08;
-    const zoneY = this.headY + 15;
+    const zoneY = this.trapZoneY;
     const badgeText =
       this.lang === 'zh' ? '💦 棄置 +50' : this.lang === 'ja' ? '💦 捨てる +50' : '💦 DUMP +50';
-    const positions = [58, this.logicalW - 58];
+    const positions = this.trapZonePositions;
 
     ctx.save();
     for (const zx of positions) {
@@ -2624,6 +2994,9 @@ export class GameEngine {
         def.id === 'golden_melon';
       const isSandboxHighlight =
         this.sandboxHighlightTimer > 0 && this.sandboxHighlightSlot === i;
+      const isDirectorCue =
+        this.directorMission?.status === 'active' &&
+        this.directorMission.requiredItem === def.id;
 
       const bounceT = this.slotBounceTimers[i];
       const bounceOffsetY =
@@ -2658,7 +3031,13 @@ export class GameEngine {
       ctx.fill();
 
       // Card body
-      ctx.fillStyle = isSandboxHighlight ? '#fef08a' : isCraved ? '#fff9db' : '#fff6e0';
+      ctx.fillStyle = isSandboxHighlight
+        ? '#fef08a'
+        : isDirectorCue
+          ? '#fff1f2'
+          : isCraved
+            ? '#fff9db'
+            : '#fff6e0';
       this.roundRectPath(ctx, x0, y0, trayW, trayH, 14);
       ctx.fill();
 
@@ -2670,11 +3049,22 @@ export class GameEngine {
       ctx.fillRect(x0, y0 + trayH - 10, trayW, 10);
       ctx.restore();
 
-      // Thick comic border (glowing gold when craved or sandbox-loaded!)
-      ctx.strokeStyle = isSandboxHighlight ? '#f59e0b' : isCraved ? '#ff9f1c' : '#181c28';
-      ctx.lineWidth = isSandboxHighlight || isCraved ? 4.5 : 3;
-      this.roundRectPath(ctx, x0, y0, trayW, trayH, 14);
-      ctx.stroke();
+      // Thick comic border (glowing vermilion/gold for Director cue, gold for craved/sandbox)
+      if (isDirectorCue) {
+        ctx.save();
+        ctx.shadowColor = '#f59e0b';
+        ctx.shadowBlur = 14 + Math.sin(this.time * 10) * 5;
+        ctx.strokeStyle = Math.sin(this.time * 12) > 0 ? '#dc2626' : '#f59e0b';
+        ctx.lineWidth = 5;
+        this.roundRectPath(ctx, x0, y0, trayW, trayH, 14);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = isSandboxHighlight ? '#f59e0b' : isCraved ? '#ff9f1c' : '#181c28';
+        ctx.lineWidth = isSandboxHighlight || isCraved ? 4.5 : 3;
+        this.roundRectPath(ctx, x0, y0, trayW, trayH, 14);
+        ctx.stroke();
+      }
 
       // Trap / Craving top-right corner badge
       if (def.isTrap) {
@@ -2758,6 +3148,31 @@ export class GameEngine {
         const ratio = Math.min(1, slot.cooldown / maxCd);
         ctx.fillStyle = 'rgba(24, 28, 40, 0.45)';
         ctx.fillRect(x0, y0, trayW, trayH * ratio);
+        ctx.restore();
+      }
+
+      // Floating Director Kanpe pill on top edge of required item card
+      if (isDirectorCue) {
+        const cueTag = getDirectorCardTag(this.lang);
+        const tagW = this.isPortrait ? 104 : 112;
+        const tagH = 22;
+        const tagX = tx - tagW / 2;
+        const tagY = y0 - tagH * 0.56;
+        ctx.save();
+        ctx.fillStyle = '#181c28';
+        this.roundRectPath(ctx, tagX + 2, tagY + 2, tagW, tagH, 11);
+        ctx.fill();
+        ctx.fillStyle = '#dc2626';
+        this.roundRectPath(ctx, tagX, tagY, tagW, tagH, 11);
+        ctx.fill();
+        ctx.strokeStyle = '#ffd60a';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 11px "Hiragino Maru Gothic ProN", "PingFang TC", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cueTag, tx, tagY + tagH / 2 + 0.5, tagW - 10);
         ctx.restore();
       }
 
@@ -2861,8 +3276,8 @@ export class GameEngine {
   }
 
   private drawTrapPondArrows(ctx: CanvasRenderingContext2D, fromX: number, fromY: number): void {
-    const targets = [58, this.logicalW - 58];
-    const targetY = this.headY + 34;
+    const targets = this.trapZonePositions;
+    const targetY = this.trapZoneY + 12;
 
     ctx.save();
     ctx.strokeStyle = '#06b6d4';
@@ -2961,10 +3376,22 @@ export class GameEngine {
     // Classify bullseye reticle color
     const distMouth = Math.hypot(launch.reticleX - mouth.x, launch.reticleY - mouth.y);
     const isInMouth = distMouth <= mouth.radius + slot.def.radius * 0.72;
+    const [leftZoneX, rightZoneX] = this.trapZonePositions;
+    const trapZoneY = this.trapZoneY;
+    const trapZoneR = this.isPortrait ? 48 : 54;
+    const isPeltMission =
+      this.directorMission?.status === 'active' &&
+      this.directorMission.kind === 'pelt_bystander';
+    const nearTrapRing =
+      Math.hypot(launch.reticleX - leftZoneX, launch.reticleY - trapZoneY) <= trapZoneR + 12 ||
+      Math.hypot(launch.reticleX - rightZoneX, launch.reticleY - trapZoneY) <= trapZoneR + 12;
     const isPondSafe =
       aimingTrap &&
-      (launch.reticleX < this.headX - mouth.radius - 20 ||
-        launch.reticleX > this.headX + mouth.radius + 20);
+      !isPeltMission &&
+      (nearTrapRing ||
+        ((launch.reticleX < this.headX - mouth.radius - 20 ||
+          launch.reticleX > this.headX + mouth.radius + 20) &&
+          launch.reticleY <= this.pondWaterY));
 
     const reticleColor = isPondSafe
       ? '#00d4ff'

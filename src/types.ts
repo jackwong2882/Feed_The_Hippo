@@ -156,6 +156,59 @@ export interface StageConfig {
   hippoMoveSpeed: number;
 }
 
+export type NpcId = 'tanaka' | 'influencer';
+
+export type TanakaPose =
+  | 'idle'
+  | 'wig_burned'
+  | 'sneeze_blown'
+  | 'bonked'
+  | 'mud_splashed'
+  | 'cheering';
+
+export type InfluencerPose =
+  | 'idle'
+  | 'phone_stolen'
+  | 'seed_sniped'
+  | 'bonked'
+  | 'mud_splashed'
+  | 'viral_hype';
+
+export interface BystanderRenderState {
+  tanakaPose: TanakaPose;
+  tanakaTimer: number;
+  tanakaSpeech: string;
+  influencerPose: InfluencerPose;
+  influencerTimer: number;
+  influencerSpeech: string;
+  viewerCountK: number;
+  isPortrait: boolean;
+  isFever: boolean;
+  railY: number;
+  time: number;
+}
+
+export type DirectorMissionKind =
+  | 'burn_tanaka_wig'
+  | 'feed_influencer_phone'
+  | 'stuff_cheek_gulp'
+  | 'sneeze_blast_npc'
+  | 'tiny_seed_rage'
+  | 'pelt_bystander'
+  | 'sour_lemon_face'
+  | 'sparkle_dentist';
+
+export interface DirectorMissionSnapshot {
+  kind: DirectorMissionKind;
+  timeLeft: number;
+  duration: number;
+  rewardScore: number;
+  progress: number;
+  goal: number;
+  requiredItem?: ItemId;
+  status: 'active' | 'cleared' | 'failed';
+}
+
 export interface HudSnapshot {
   lang: Language;
   mode: GameMode;
@@ -184,4 +237,6 @@ export interface HudSnapshot {
   eventTimeLeft?: number;
   stuffedCount?: number;
   hasScreenMess?: boolean;
+  directorMission?: DirectorMissionSnapshot | null;
+  missionsCleared?: number;
 }

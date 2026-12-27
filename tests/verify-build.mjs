@@ -1062,7 +1062,552 @@ await check('10. Runtime bundle simulation: portrait 540w, anti-zoom guards, gui
   return `portrait 540×${portraitLogicalH} & desktop 960×600 simulated, onboarding + tap hint + drag throw verified, ${liveCounts.size} live IDs unique, saveDepth=0`;
 });
 
+const TANAKA_POSES = [
+  'idle',
+  'wig_burned',
+  'sneeze_blown',
+  'bonked',
+  'mud_splashed',
+  'cheering',
+];
+
+const INFLUENCER_POSES = [
+  'idle',
+  'phone_stolen',
+  'seed_sniped',
+  'bonked',
+  'mud_splashed',
+  'viral_hype',
+];
+
+const DIRECTOR_MISSION_KINDS = [
+  'burn_tanaka_wig',
+  'feed_influencer_phone',
+  'stuff_cheek_gulp',
+  'sneeze_blast_npc',
+  'tiny_seed_rage',
+  'pelt_bystander',
+  'sour_lemon_face',
+  'sparkle_dentist',
+];
+
+const NEW_GAG_VOICE_EVENTS = ['mission_new', 'mission_clear', 'npc_hit'];
+
+// 11. Bystander Victim NPCs (Zookeeper Tanaka & Streamer 6K-Chan)
+await check('11. Bystander Victim NPCs: BystanderRenderer exports, 6+6 poses, getHitboxes, balanced save/restore & GameEngine wiring', () => {
+  const types = read('src/types.ts');
+  const bystander = read('src/hippo/BystanderRenderer.ts');
+  const hippo = read('src/hippo/HippoRenderer.ts');
+  const engine = read('src/engine/GameEngine.ts');
+  const missing = [];
+
+  // Required exports
+  if (!/export\s+interface\s+BystanderHitbox\b/.test(bystander)) {
+    missing.push('BystanderRenderer.ts missing export interface BystanderHitbox');
+  }
+  if (!/export\s+class\s+BystanderRenderer\b/.test(bystander)) {
+    missing.push('BystanderRenderer.ts missing export class BystanderRenderer');
+  }
+  if (!/\brenderBystanders\s*\(/.test(bystander)) {
+    missing.push('BystanderRenderer.ts missing renderBystanders()');
+  }
+  if (!/\bgetHitboxes\s*\(/.test(bystander)) {
+    missing.push('BystanderRenderer.ts missing getHitboxes()');
+  }
+
+  // All 6 TanakaPose & 6 InfluencerPose states in types.ts & BystanderRenderer.ts
+  for (const pose of TANAKA_POSES) {
+    if (!types.includes(`'${pose}'`)) missing.push(`types.ts missing TanakaPose '${pose}'`);
+    if (!bystander.includes(`'${pose}'`)) missing.push(`BystanderRenderer.ts missing TanakaPose '${pose}'`);
+  }
+  for (const pose of INFLUENCER_POSES) {
+    if (!types.includes(`'${pose}'`)) missing.push(`types.ts missing InfluencerPose '${pose}'`);
+    if (!bystander.includes(`'${pose}'`)) missing.push(`BystanderRenderer.ts missing InfluencerPose '${pose}'`);
+  }
+
+  // Balanced ctx.save() / ctx.restore() accounting for guarded early-return restores
+  const saves = (bystander.match(/\bctx\.save\s*\(/g) || []).length;
+  const restores = (bystander.match(/\bctx\.restore\s*\(/g) || []).length;
+  const earlyReturnRestores = (bystander.match(/ctx\.restore\s*\(\s*\)\s*;\s*\n\s*return\s*;/g) || []).length;
+  assert.equal(
+    saves,
+    restores - earlyReturnRestores,
+    `BystanderRenderer.ts has unbalanced ctx.save (${saves}) vs ctx.restore (${restores}, earlyReturnRestores=${earlyReturnRestores})`
+  );
+
+  // Uniform scale & anchor alignment checks
+  assert.match(bystander, /inset\s*=\s*state\.isPortrait\s*\?\s*56\s*:\s*128\b/, 'BystanderRenderer.ts inset mismatch');
+  assert.match(bystander, /scale\s*=\s*state\.isPortrait\s*\?\s*0\.8\s*:\s*0\.96\b/, 'BystanderRenderer.ts uniform scale mismatch');
+
+  // Engine wiring: render, hit-test, railY sync, chain reactions & mobile polish tweaks
+  if (!engine.includes('new BystanderRenderer()')) {
+    missing.push('GameEngine.ts does not instantiate BystanderRenderer');
+  }
+  if (!engine.includes('this.bystanders.renderBystanders(')) {
+    missing.push('GameEngine.ts does not call this.bystanders.renderBystanders()');
+  }
+  if (!engine.includes('this.bystanders.getHitboxes(')) {
+    missing.push('GameEngine.ts does not call this.bystanders.getHitboxes()');
+  }
+  if (!hippo.includes('state.headY + 147 * charScale') || !engine.includes('this.headY + 147 * (this.isPortrait ? 0.86 : 1.0)')) {
+    missing.push('railY formula mismatch between HippoRenderer.ts and GameEngine.ts');
+  }
+  for (const reactionPose of [
+    'wig_burned',
+    'phone_stolen',
+    'sneeze_blown',
+    'seed_sniped',
+    'mud_splashed',
+    'cheering',
+    'viral_hype',
+    'bonked',
+  ]) {
+    if (!engine.includes(`'${reactionPose}'`)) {
+      missing.push(`GameEngine.ts missing NPC chain reaction '${reactionPose}'`);
+    }
+  }
+  if (!/this\.phase\s*===\s*'title'\s*&&\s*this\.isPortrait[\s\S]{0,60}0\.39\b/.test(engine)) {
+    missing.push('GameEngine.ts missing mobile title baseHeadY 0.39 polish');
+  }
+  if (!/this\.headY\s*-\s*\(this\.isPortrait\s*\?\s*48\s*:\s*36\)/.test(engine)) {
+    missing.push('GameEngine.ts missing raised pond trap zone Y (48 : 36)');
+  }
+  if (!/leftX\s*=\s*this\.isPortrait\s*\?\s*64\s*:\s*115\b/.test(engine)) {
+    missing.push('GameEngine.ts missing raised pond trap zone X (64 : 115)');
+  }
+
+  assert.equal(missing.length, 0, missing.join('; '));
+  return `BystanderRenderer/BystanderHitbox OK, 6+6 poses, save/restore=${saves}/${restores} (${earlyReturnRestores} early-return), rendered & hit-tested in GameEngine`;
+});
+
+// 12. Director Kanpe Missions, Mobile Stack, CSS polish & v4.0 Runtime Simulation
+await check('12. Director Kanpe Missions & Mobile Stack: 8 missions, trilingual copy, .kanpe-card/.stage-top-left-stack & runtime flow', async () => {
+  const types = read('src/types.ts');
+  const locales = read('src/i18n/locales.ts');
+  const hud = read('src/ui/HudController.ts');
+  const css = read('src/ui/styles.css');
+  const engine = read('src/engine/GameEngine.ts');
+  const missing = [];
+
+  // A. All 8 DirectorMissionKind values across types.ts, locales.ts & GameEngine.ts
+  for (const kind of DIRECTOR_MISSION_KINDS) {
+    if (!types.includes(`'${kind}'`)) missing.push(`types.ts missing DirectorMissionKind '${kind}'`);
+    const localeOcc = (locales.match(new RegExp(`\\b${kind}\\s*:`, 'g')) || []).length;
+    if (localeOcc < 3) {
+      missing.push(`locales.ts missing DirectorMissionKind '${kind}' across zh/ja/en (found ${localeOcc})`);
+    }
+    if (!engine.includes(`'${kind}'`)) missing.push(`GameEngine.ts missing DirectorMissionKind '${kind}'`);
+  }
+
+  // B. Exported i18n helpers & 3 new GagVoiceEvent lines
+  for (const fnName of ['getDirectorMissionCopy', 'getBystanderSpeech', 'getDirectorCardTag']) {
+    if (!new RegExp(`export\\s+function\\s+${fnName}\\s*\\(`).test(locales)) {
+      missing.push(`locales.ts missing exported ${fnName}()`);
+    }
+  }
+  if (!hud.includes('getDirectorMissionCopy(')) missing.push('HudController.ts missing getDirectorMissionCopy() call');
+  for (const fnName of ['getDirectorMissionCopy(', 'getBystanderSpeech(', 'getDirectorCardTag(']) {
+    if (!engine.includes(fnName)) missing.push(`GameEngine.ts missing ${fnName} call`);
+  }
+  for (const voiceEv of NEW_GAG_VOICE_EVENTS) {
+    if (!locales.includes(`'${voiceEv}'`)) missing.push(`locales.ts missing GagVoiceEvent '${voiceEv}'`);
+    const occ = (locales.match(new RegExp(`\\b${voiceEv}\\s*:`, 'g')) || []).length;
+    if (occ < 3) {
+      missing.push(`locales.ts missing voice line '${voiceEv}' across zh/ja/en (found ${occ})`);
+    }
+    if (!engine.includes(`'${voiceEv}'`)) missing.push(`GameEngine.ts missing voice trigger '${voiceEv}'`);
+  }
+
+  // C. .kanpe-card & .stage-top-left-stack in HudController.ts & styles.css
+  for (const cls of ['kanpe-card', 'stage-top-left-stack']) {
+    if (!hud.includes(cls)) missing.push(`HudController.ts missing .${cls}`);
+    if (!css.includes(`.${cls}`)) missing.push(`styles.css missing .${cls}`);
+  }
+  if (
+    !/stageTopLeftStack\.append\(\s*this\.kanpeCard,\s*this\.feverBanner,\s*this\.microEventBanner,\s*this\.screenWipePill\s*\)/.test(
+      hud
+    )
+  ) {
+    missing.push('HudController.ts .stage-top-left-stack must wrap kanpeCard, feverBanner, microEventBanner, screenWipePill');
+  }
+
+  // Balanced CSS braces across entire styles.css
+  let braceDepth = 0;
+  for (const ch of css) {
+    if (ch === '{') braceDepth += 1;
+    else if (ch === '}') {
+      braceDepth -= 1;
+      assert.ok(braceDepth >= 0, 'Unbalanced closing brace in styles.css');
+    }
+  }
+  assert.equal(braceDepth, 0, `Unbalanced braces in styles.css (depth=${braceDepth})`);
+
+  // Widened mobile .sandbox-drawer, tightened .title-goal-banner, .zookeeper-line 3 lines & .tv-wipe clearance
+  const mobileMediaIdx = css.indexOf('@media (max-width: 820px), (max-aspect-ratio: 1/1)');
+  assert.ok(mobileMediaIdx >= 0, 'Missing mobile @media block in styles.css');
+  const mobileCss = css.slice(mobileMediaIdx);
+
+  const mobileSbBlock = mobileCss.match(/\.sandbox-drawer\s*\{([^}]*)\}/);
+  assert.ok(mobileSbBlock && /width\s*:\s*min\(\s*258px\s*,\s*68%\s*\)/.test(mobileSbBlock[1]), 'Mobile .sandbox-drawer must use width: min(258px, 68%)');
+
+  const mobileStackBlock = mobileCss.match(/\.stage-top-left-stack\s*\{([^}]*)\}/);
+  assert.ok(mobileStackBlock, 'Missing mobile .stage-top-left-stack rule');
+  const maxWSub = mobileStackBlock[1].match(/max-width\s*:\s*calc\(\s*100%\s*-\s*(\d+)px\s*\)/);
+  assert.ok(maxWSub && Number(maxWSub[1]) >= 138, 'Mobile .stage-top-left-stack must reserve >=138px for .tv-wipe');
+
+  const mobileZookeeperBlock = mobileCss.match(/\.zookeeper-line\s*\{([^}]*)\}/);
+  assert.ok(mobileZookeeperBlock && /-webkit-line-clamp\s*:\s*3\b/.test(mobileZookeeperBlock[1]), 'Mobile .zookeeper-line must use -webkit-line-clamp: 3');
+
+  const mobileGoalBlock = mobileCss.match(/\.title-goal-banner\s*\{([^}]*)\}/);
+  assert.ok(mobileGoalBlock && /padding\s*:\s*4px\s+9px\b/.test(mobileGoalBlock[1]), 'Mobile .title-goal-banner must tighten padding to 4px 9px');
+
+  assert.equal(missing.length, 0, missing.join('; '));
+
+  // D. Isolated runtime simulation of compiled production bundle confirming NPCs + bonk + Kanpe flow + saveDepth === 0
+  let saveDepth = 0;
+  const fillTexts = [];
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const mockCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'save') return () => { saveDepth += 1; };
+        if (prop === 'restore') {
+          return () => {
+            saveDepth -= 1;
+            if (saveDepth < 0) throw new Error('ctx.restore() underflow in v4 runtime sim!');
+          };
+        }
+        if (prop === 'scale') {
+          return (sx, sy) => {
+            const ratio = Math.abs(sx) / Math.max(1e-6, Math.abs(sy));
+            if (ratio > 1.25 || ratio < 0.8) {
+              throw new Error(`Non-uniform canvas distortion detected: ctx.scale(${sx}, ${sy})`);
+            }
+          };
+        }
+        if (prop === 'fillText') return (s) => { fillTexts.push(String(s)); };
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => grad;
+        if (prop === 'measureText') return (s) => ({ width: String(s).length * 9 });
+        return noop;
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+
+  let viewW = 390;
+  let viewH = 844;
+  let canvasRect = { left: 6, top: 80, width: 378, height: 704 };
+
+  class MockElement {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.id = '';
+      this.className = '';
+      this.textContent = '';
+      this._innerHTML = '';
+      this.style = {};
+      this.dataset = {};
+      this.attributes = new Map();
+      this.children = [];
+      this.parentElement = null;
+      this.listeners = new Map();
+      this.offsetWidth = 100;
+      const self = this;
+      this.classList = {
+        _set() {
+          return new Set(self.className.split(/\s+/).filter(Boolean));
+        },
+        _sync(s) {
+          self.className = [...s].join(' ');
+        },
+        add(...cls) {
+          const s = this._set();
+          cls.forEach((c) => s.add(c));
+          this._sync(s);
+        },
+        remove(...cls) {
+          const s = this._set();
+          cls.forEach((c) => s.delete(c));
+          this._sync(s);
+        },
+        toggle(c, force) {
+          const s = this._set();
+          const on = force !== undefined ? Boolean(force) : !s.has(c);
+          if (on) s.add(c);
+          else s.delete(c);
+          this._sync(s);
+          return on;
+        },
+        contains(c) {
+          return this._set().has(c);
+        },
+      };
+    }
+    set innerHTML(v) {
+      this._innerHTML = v;
+      if (v === '') this.children = [];
+    }
+    get innerHTML() {
+      return this._innerHTML;
+    }
+    appendChild(child) {
+      if (child.parentElement) {
+        child.parentElement.children = child.parentElement.children.filter((c) => c !== child);
+      }
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) {
+      nodes.forEach((n) => {
+        if (typeof n === 'object' && n) this.appendChild(n);
+      });
+    }
+    insertBefore(node, ref) {
+      if (node.parentElement) {
+        node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
+      }
+      node.parentElement = this;
+      const idx = this.children.indexOf(ref);
+      if (idx >= 0) this.children.splice(idx, 0, node);
+      else this.children.push(node);
+      return node;
+    }
+    removeChild(child) {
+      this.children = this.children.filter((c) => c !== child);
+      child.parentElement = null;
+      return child;
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+    }
+    getAttribute(k) {
+      return this.attributes.get(k) ?? null;
+    }
+    closest(sel) {
+      if (sel === '#app') {
+        let cur = this;
+        while (cur) {
+          if (cur.id === 'app') return cur;
+          cur = cur.parentElement;
+        }
+      }
+      return null;
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    removeEventListener(type, fn) {
+      if (!this.listeners.has(type)) return;
+      this.listeners.set(
+        type,
+        this.listeners.get(type).filter((f) => f !== fn)
+      );
+    }
+    dispatchEvent(evt) {
+      evt.target = evt.target ?? this;
+      for (const fn of this.listeners.get(evt.type) || []) fn(evt);
+    }
+    click() {
+      this.dispatchEvent({ type: 'click', target: this, preventDefault: noop });
+    }
+    setPointerCapture() {}
+  }
+
+  class HTMLCanvasElement extends MockElement {
+    constructor() {
+      super('canvas');
+      this.width = 960;
+      this.height = 600;
+    }
+    getContext(kind) {
+      return kind === '2d' ? mockCtx : null;
+    }
+    getBoundingClientRect() {
+      return canvasRect;
+    }
+    toDataURL() {
+      return 'data:image/png;base64,AA==';
+    }
+  }
+
+  const findAll = (root, pred, out = []) => {
+    if (pred(root)) out.push(root);
+    for (const c of root.children) findAll(c, pred, out);
+    return out;
+  };
+  const hasClass = (el, cls) => el.className.split(/\s+/).includes(cls);
+
+  const appEl = new MockElement('div');
+  appEl.id = 'app';
+  appEl.className = 'is-title';
+  const canvasEl = new HTMLCanvasElement();
+  canvasEl.id = 'game-canvas';
+  const uiRootEl = new MockElement('div');
+  uiRootEl.id = 'ui-root';
+  const bodyEl = new MockElement('body');
+  appEl.append(canvasEl, uiRootEl);
+  bodyEl.appendChild(appEl);
+
+  let rafQueue = [];
+  const flushFrame = (ts) => {
+    const batch = rafQueue;
+    rafQueue = [];
+    for (const cb of batch) cb(ts);
+  };
+
+  const winListeners = new Map();
+  const storage = new Map([['kaba_taro_guide_seen_v2', '1']]);
+  let virtualNow = 1000;
+  let nextTimerId = 1;
+  const origPerformanceNow = globalThis.performance?.now?.bind(globalThis.performance);
+
+  globalThis.HTMLElement = MockElement;
+  globalThis.HTMLCanvasElement = HTMLCanvasElement;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.localStorage = {
+    getItem: (k) => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, String(v)),
+  };
+  globalThis.requestAnimationFrame = (cb) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  };
+  globalThis.cancelAnimationFrame = noop;
+  globalThis.setTimeout = () => nextTimerId++;
+  globalThis.clearTimeout = noop;
+  globalThis.performance = { now: () => virtualNow };
+  globalThis.window = globalThis;
+  Object.defineProperty(globalThis, 'innerWidth', { get: () => viewW, configurable: true });
+  Object.defineProperty(globalThis, 'innerHeight', { get: () => viewH, configurable: true });
+  globalThis.devicePixelRatio = 2;
+  globalThis.visualViewport = { addEventListener: noop, removeEventListener: noop };
+  globalThis.addEventListener = (type, fn) => {
+    if (!winListeners.has(type)) winListeners.set(type, []);
+    winListeners.get(type).push(fn);
+  };
+  globalThis.removeEventListener = noop;
+  globalThis.document = {
+    readyState: 'complete',
+    body: bodyEl,
+    head: new MockElement('head'),
+    createElement: (tag) => (tag === 'canvas' ? new HTMLCanvasElement() : new MockElement(tag)),
+    getElementById: (id) => findAll(bodyEl, (el) => el.id === id)[0] ?? null,
+    querySelectorAll: () => [],
+    addEventListener: noop,
+  };
+
+  try {
+    const assetsDir = path.join(ROOT, 'dist', 'assets');
+    const jsFile = fs.readdirSync(assetsDir).find((f) => f.endsWith('.js'));
+    await import(`${pathToFileURL(path.join(assetsDir, jsFile)).href}?v4-check12`);
+
+    // Verify top-left safe stack wraps all 4 stage banners/cards
+    const stackEl = findAll(uiRootEl, (el) => hasClass(el, 'stage-top-left-stack'))[0];
+    assert.ok(stackEl, 'Runtime DOM missing .stage-top-left-stack');
+    for (const cls of ['kanpe-card', 'fever-banner', 'micro-event-banner', 'screen-wipe-pill']) {
+      assert.ok(
+        stackEl.children.some((c) => hasClass(c, cls)),
+        `.stage-top-left-stack must directly contain .${cls}`
+      );
+    }
+    const kanpeCard = stackEl.children.find((c) => hasClass(c, 'kanpe-card'));
+    assert.ok(hasClass(kanpeCard, 'is-hidden'), '.kanpe-card must start hidden on title screen');
+
+    // Start Variety Show (guide already seen)
+    globalThis.document.getElementById('btn-start-variety').click();
+    const portraitLogicalW = canvasEl.width / 2;
+    const portraitLogicalH = canvasEl.height / 2;
+
+    // Frame 1 confirms BystanderRenderer draws Influencer's live 6.0K badge on canvas
+    fillTexts.length = 0;
+    virtualNow += 32;
+    flushFrame(virtualNow);
+    assert.equal(saveDepth, 0, `Playing frame leaked ctx.save() depth=${saveDepth}`);
+    assert.ok(
+      fillTexts.includes('6.0K'),
+      `Expected BystanderRenderer live badge '6.0K' during 'playing', got sample: ${fillTexts.slice(0, 12).join(', ')}`
+    );
+
+    // Toss center watermelon (slot 1, x=270) leftward onto Tanaka's hitbox (x=56) to verify bonk + speech bubble!
+    const startClientX = canvasRect.left + (270 / portraitLogicalW) * canvasRect.width;
+    const startClientY = canvasRect.top + ((portraitLogicalH - 86) / portraitLogicalH) * canvasRect.height;
+    // With dy=-185 (upFrac=0.66), dx = (56-270)/1.15 ≈ -186 puts landing X at Tanaka (x=56)
+    const endClientX = canvasRect.left + ((270 - 186) / portraitLogicalW) * canvasRect.width;
+    const endClientY = startClientY - (185 / portraitLogicalH) * canvasRect.height;
+    canvasEl.dispatchEvent({ type: 'pointerdown', clientX: startClientX, clientY: startClientY, pointerId: 9 });
+    for (const fn of winListeners.get('pointermove') || []) {
+      fn({ type: 'pointermove', clientX: endClientX, clientY: endClientY, pointerId: 9 });
+    }
+    for (const fn of winListeners.get('pointerup') || []) {
+      fn({ type: 'pointerup', clientX: endClientX, clientY: endClientY, pointerId: 9 });
+    }
+
+    let tanakaBonkedSeen = false;
+    let kanpeAppeared = false;
+    let kanpeBadgeText = '';
+    let kanpeInstructionText = '';
+    let kanpeRewardText = '';
+    let kanpeTimerText = '';
+
+    // Advance 2.4s (75 frames × 32ms) past MISSION_INITIAL_COOLDOWN_SEC (1.8s)
+    for (let k = 0; k < 75; k++) {
+      fillTexts.length = 0;
+      virtualNow += 32;
+      flushFrame(virtualNow);
+      assert.equal(saveDepth, 0, `v4 gameplay frame ${k} leaked ctx.save() depth=${saveDepth}`);
+      if (fillTexts.some((t) => t.includes('誤中副車') || t.includes('邊個掟我呀'))) {
+        tanakaBonkedSeen = true;
+      }
+      if (!kanpeAppeared && !kanpeCard.classList.contains('is-hidden')) {
+        kanpeAppeared = true;
+        kanpeBadgeText = findAll(kanpeCard, (el) => hasClass(el, 'kanpe-badge'))[0]?.textContent ?? '';
+        kanpeInstructionText = findAll(kanpeCard, (el) => hasClass(el, 'kanpe-instruction'))[0]?.textContent ?? '';
+        kanpeRewardText = findAll(kanpeCard, (el) => hasClass(el, 'kanpe-reward'))[0]?.textContent ?? '';
+        kanpeTimerText = findAll(kanpeCard, (el) => hasClass(el, 'kanpe-timer'))[0]?.textContent ?? '';
+      }
+    }
+
+    assert.ok(tanakaBonkedSeen, 'Throwing watermelon onto Tanaka (x=56) must trigger bonked reaction / speech bubble');
+    assert.ok(kanpeAppeared, 'Director Kanpe card (.kanpe-card) must appear after 1.8s cooldown during playing');
+    assert.ok(kanpeBadgeText.includes('🎬'), `Expected Kanpe badge to include 🎬, got '${kanpeBadgeText}'`);
+    assert.ok(kanpeInstructionText.trim().length > 0, 'Kanpe card instruction text must be populated');
+    assert.match(kanpeRewardText, /^\+\d+$/, `Expected Kanpe reward '+NNN', got '${kanpeRewardText}'`);
+    assert.match(kanpeTimerText, /^\d+s$/, `Expected Kanpe timer 'NNs', got '${kanpeTimerText}'`);
+
+    // Resize to desktop landscape (960×600) and verify clean NPC + Kanpe render
+    viewW = 1280;
+    viewH = 800;
+    canvasRect = { left: 100, top: 80, width: 960, height: 600 };
+    for (const fn of winListeners.get('resize') || []) fn({ type: 'resize' });
+    fillTexts.length = 0;
+    virtualNow += 32;
+    flushFrame(virtualNow);
+    assert.equal(saveDepth, 0, `v4 landscape frame leaked ctx.save() depth=${saveDepth}`);
+    assert.ok(fillTexts.includes('6.0K'), 'Expected BystanderRenderer live badge on desktop landscape frame');
+
+    return `8 Kanpe missions + 3 voice lines + .stage-top-left-stack/.kanpe-card + mobile polish + runtime NPC bonk & Kanpe (${kanpeRewardText}, ${kanpeTimerText}, saveDepth=0)`;
+  } finally {
+    if (origPerformanceNow) {
+      globalThis.performance = { now: origPerformanceNow };
+    }
+  }
+});
+
 console.log(`\nSummary: ${results.length - failed}/${results.length} checks passed.`);
 if (failed > 0) {
   process.exit(1);
 }
+

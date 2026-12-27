@@ -1,12 +1,14 @@
 import type {
   CravingType,
+  DirectorMissionKind,
+  DirectorMissionSnapshot,
   GameMode,
   HippoMood,
   HudSnapshot,
   ItemId,
   Language,
 } from '../types';
-import { getEncyclopediaMeta, getUiText } from '../i18n/locales';
+import { getDirectorMissionCopy, getEncyclopediaMeta, getUiText } from '../i18n/locales';
 import { ALL_ITEM_IDS, ITEM_CATALOG } from '../items/ItemCatalog';
 
 export interface HudCallbacks {
@@ -435,6 +437,10 @@ export class HudController {
   private lastUmbrella = false;
   private lastUnlockedKey = '';
   private lastEncyclopediaRenderKey = '';
+  private lastKanpeKey = '';
+  private lastKanpeKind: DirectorMissionKind | null = null;
+  private lastKanpeStatus: DirectorMissionSnapshot['status'] | null = null;
+  private lastKanpePct = -1;
 
   // Structural DOM refs
   private brandChip!: HTMLElement;
@@ -462,6 +468,14 @@ export class HudController {
   private langBtns!: Record<Language, HTMLButtonElement>;
 
   private stageOverlay!: HTMLElement;
+  private stageTopLeftStack!: HTMLElement;
+  private kanpeCard!: HTMLElement;
+  private kanpeBadgeEl!: HTMLElement;
+  private kanpeRewardEl!: HTMLElement;
+  private kanpeTimerEl!: HTMLElement;
+  private kanpeInstructionEl!: HTMLElement;
+  private kanpeProgressFill!: HTMLElement;
+  private kanpeStampEl!: HTMLElement;
   private feverBanner!: HTMLElement;
   private feverText!: HTMLElement;
   private microEventBanner!: HTMLElement;
@@ -578,6 +592,18 @@ export class HudController {
     }
   }
 
+  private syncTopLeftStackClasses(isSandboxOverride?: boolean): void {
+    const isSandbox = isSandboxOverride ?? this.lastMode === 'sandbox';
+    const isSandboxOpen = isSandbox && !this.sandboxCollapsed;
+    this.stageTopLeftStack.classList.toggle('shift-below-sandbox', isSandbox);
+    this.stageTopLeftStack.classList.toggle('is-sandbox-open', isSandboxOpen);
+    this.stageTopLeftStack.classList.toggle(
+      'is-sandbox-collapsed',
+      isSandbox && this.sandboxCollapsed
+    );
+    this.wipeBox.classList.toggle('hide-for-sandbox', isSandboxOpen);
+  }
+
   private setSandboxCollapsed(collapsed: boolean): void {
     this.sandboxCollapsed = collapsed;
     this.sandboxDrawer.classList.toggle('is-collapsed', this.sandboxCollapsed);
@@ -585,13 +611,7 @@ export class HudController {
     this.sandboxToggleBtn.textContent = this.sandboxCollapsed
       ? CHROME_COPY[lang].pickItemsCollapsed
       : CHROME_COPY[lang].hidePalette;
-    const isSandboxOpen = this.lastMode === 'sandbox' && !this.sandboxCollapsed;
-    this.feverBanner.classList.toggle('shift-right', isSandboxOpen);
-    this.microEventBanner.classList.toggle('shift-sandbox', isSandboxOpen);
-    this.microEventBanner.classList.toggle(
-      'shift-sandbox-collapsed',
-      this.lastMode === 'sandbox' && this.sandboxCollapsed
-    );
+    this.syncTopLeftStackClasses();
   }
 
   private buildDom(): void {
@@ -722,6 +742,36 @@ export class HudController {
     // 2. CANVAS STAGE OVERLAY (matches #game-canvas dimensions)
     this.stageOverlay = el('div', 'canvas-stage-overlay');
 
+    // Top-Left Safe Stack (.stage-top-left-stack): keeps Kanpe & banners strictly clear of .tv-wipe
+    this.stageTopLeftStack = el('div', 'stage-top-left-stack');
+
+    // Japanese TV AD Spiral-Bound Kanpe Cue-Card (.kanpe-card)
+    this.kanpeCard = el('aside', 'kanpe-card is-hidden');
+    this.kanpeCard.setAttribute('aria-live', 'polite');
+
+    const kanpeHeader = el('div', 'kanpe-header');
+    this.kanpeBadgeEl = el('span', 'kanpe-badge');
+    const kanpeMeta = el('div', 'kanpe-meta');
+    this.kanpeRewardEl = el('span', 'kanpe-reward');
+    this.kanpeTimerEl = el('span', 'kanpe-timer', '0s');
+    kanpeMeta.append(this.kanpeRewardEl, this.kanpeTimerEl);
+    kanpeHeader.append(this.kanpeBadgeEl, kanpeMeta);
+
+    this.kanpeInstructionEl = el('div', 'kanpe-instruction');
+
+    const kanpeProgressTrack = el('div', 'kanpe-progress-track');
+    this.kanpeProgressFill = el('div', 'kanpe-progress-fill');
+    kanpeProgressTrack.appendChild(this.kanpeProgressFill);
+
+    this.kanpeStampEl = el('div', 'kanpe-hanamaru-stamp is-hidden');
+
+    this.kanpeCard.append(
+      kanpeHeader,
+      this.kanpeInstructionEl,
+      kanpeProgressTrack,
+      this.kanpeStampEl
+    );
+
     // Fever Banner
     this.feverBanner = el('div', 'fever-banner is-hidden');
     this.feverText = el('span', undefined, '🌈 FEVER ×2');
@@ -735,6 +785,13 @@ export class HudController {
 
     // 4th-Wall Screen Squeegee Wipe Prompt (.screen-wipe-pill)
     this.screenWipePill = el('div', 'screen-wipe-pill is-hidden');
+
+    this.stageTopLeftStack.append(
+      this.kanpeCard,
+      this.feverBanner,
+      this.microEventBanner,
+      this.screenWipePill
+    );
 
     // Live TV Zookeeper Wipe (top-right corner)
     this.wipeBox = el('aside', 'tv-wipe is-hidden');
@@ -1027,9 +1084,7 @@ export class HudController {
     this.shutterFlash = el('div', 'shutter-flash');
 
     this.stageOverlay.append(
-      this.feverBanner,
-      this.microEventBanner,
-      this.screenWipePill,
+      this.stageTopLeftStack,
       this.wipeBox,
       this.sandboxDrawer,
       this.umbrellaBtn,
@@ -1239,6 +1294,7 @@ export class HudController {
 
       this.wipeBox.classList.toggle('is-hidden', !isPlaying);
       this.sandboxDrawer.classList.toggle('is-hidden', !(isPlaying && isSandbox));
+      this.syncTopLeftStackClasses(isSandbox);
       this.umbrellaBtn.classList.toggle('is-hidden', !isPlaying);
       this.titleOverlay.classList.toggle('is-hidden', !isTitle);
       this.resultBackdrop.classList.toggle('is-hidden', !isResult);
@@ -1332,6 +1388,68 @@ export class HudController {
       this.lastMuted = snapshot.muted;
     }
 
+    // Japanese TV AD Spiral-Bound Kanpe Mission Cue-Card (.kanpe-card)
+    const mission = isPlaying ? (snapshot.directorMission ?? null) : null;
+    if (!mission) {
+      if (this.lastKanpeKey !== '') {
+        this.kanpeCard.classList.add('is-hidden');
+        this.kanpeCard.classList.remove('is-cleared', 'is-failed', 'is-urgent');
+        this.kanpeStampEl.classList.add('is-hidden');
+        this.lastKanpeKey = '';
+        this.lastKanpeKind = null;
+        this.lastKanpeStatus = null;
+        this.lastKanpePct = -1;
+      }
+    } else {
+      const copy = getDirectorMissionCopy(snapshot.lang, mission.kind);
+      const secLeft = Math.max(0, Math.ceil(mission.timeLeft));
+      const isUrgent = mission.status === 'active' && mission.timeLeft <= 5;
+      const pct =
+        mission.duration > 0
+          ? Math.max(0, Math.min(100, Math.round((mission.timeLeft / mission.duration) * 100)))
+          : 0;
+      const key = `${snapshot.lang}|${mission.kind}|${mission.status}|${secLeft}|${mission.rewardScore}|${mission.progress}|${mission.goal}|${isUrgent ? 1 : 0}`;
+      if (pct !== this.lastKanpePct) {
+        this.kanpeProgressFill.style.width = `${pct}%`;
+        this.lastKanpePct = pct;
+      }
+      if (key !== this.lastKanpeKey) {
+        const isNewCard = this.lastKanpeKey === '' || mission.kind !== this.lastKanpeKind;
+        const justCleared = mission.status === 'cleared' && this.lastKanpeStatus !== 'cleared';
+
+        this.kanpeCard.classList.remove('is-hidden');
+        this.kanpeCard.classList.toggle('is-cleared', mission.status === 'cleared');
+        this.kanpeCard.classList.toggle('is-failed', mission.status === 'failed');
+        this.kanpeCard.classList.toggle('is-urgent', isUrgent);
+
+        this.kanpeBadgeEl.textContent = copy.badge;
+        this.kanpeRewardEl.textContent = `+${mission.rewardScore}`;
+        this.kanpeTimerEl.textContent = `${secLeft}s`;
+        const progressSuffix =
+          mission.goal > 1 ? ` (${Math.min(mission.progress, mission.goal)}/${mission.goal})` : '';
+        this.kanpeInstructionEl.textContent = `${copy.instruction}${progressSuffix}`;
+
+        if (mission.status === 'cleared') {
+          this.kanpeStampEl.textContent = `💮 ${copy.clearShout}`;
+          this.kanpeStampEl.classList.remove('is-hidden');
+          if (justCleared) {
+            this.retriggerAnim(this.kanpeStampEl, 'slam');
+          }
+        } else {
+          this.kanpeStampEl.classList.add('is-hidden');
+          this.kanpeStampEl.classList.remove('slam');
+        }
+
+        if (isNewCard) {
+          this.retriggerAnim(this.kanpeCard, 'kanpe-in');
+        }
+
+        this.lastKanpeKey = key;
+        this.lastKanpeKind = mission.kind;
+        this.lastKanpeStatus = mission.status;
+      }
+    }
+
     // Fever banner & frame glow
     const feverSec = Math.max(0, Math.ceil(snapshot.feverTimeLeft));
     const showFever = isPlaying && snapshot.isFever;
@@ -1345,10 +1463,6 @@ export class HudController {
     ) {
       this.stageOverlay.classList.toggle('is-fever', showFever);
       this.feverBanner.classList.toggle('is-hidden', !showFever);
-      this.feverBanner.classList.toggle(
-        'shift-right',
-        showFever && isSandbox && !this.sandboxCollapsed
-      );
       if (showFever) {
         this.feverText.textContent = `🌈 ${chrome.feverLabel} ${feverSec}s`;
       }
@@ -1368,21 +1482,10 @@ export class HudController {
     if (
       eventChanged ||
       eventSec !== this.lastEventSec ||
-      feverStateChanged ||
-      modeChanged ||
       phaseChanged ||
       langChanged
     ) {
       this.microEventBanner.classList.toggle('is-hidden', !showMicroEvent);
-      this.microEventBanner.classList.toggle('shift-below-fever', showMicroEvent && showFever);
-      this.microEventBanner.classList.toggle(
-        'shift-sandbox',
-        showMicroEvent && isSandbox && !this.sandboxCollapsed
-      );
-      this.microEventBanner.classList.toggle(
-        'shift-sandbox-collapsed',
-        showMicroEvent && isSandbox && this.sandboxCollapsed
-      );
       if (showMicroEvent) {
         this.microEventBanner.classList.remove(
           'event-plover_bird',
@@ -1404,12 +1507,10 @@ export class HudController {
     const showScreenWipe = isPlaying && snapshot.hasScreenMess === true;
     if (
       showScreenWipe !== this.lastHasScreenMess ||
-      eventChanged ||
       phaseChanged ||
       langChanged
     ) {
       this.screenWipePill.classList.toggle('is-hidden', !showScreenWipe);
-      this.screenWipePill.classList.toggle('shift-below-event', showScreenWipe && showMicroEvent);
       if (showScreenWipe) {
         this.screenWipePill.textContent = chrome.screenWipePrompt;
       }

@@ -1,4 +1,13 @@
-import type { CravingType, HippoMood, ItemId, Language } from '../types';
+import type {
+  CravingType,
+  DirectorMissionKind,
+  HippoMood,
+  InfluencerPose,
+  ItemId,
+  Language,
+  NpcId,
+  TanakaPose,
+} from '../types';
 
 export interface ReactionCopy {
   title: string;
@@ -75,8 +84,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 4',
-        title: '☂️ 開遮擋屎・手指抹芒衝達標',
-        body: '甩尾警報時即撳「☂️ 開遮」擋屎！被豆芽、乞嗤或爛泥噴污個芒，用手指喺畫面來回抹乾淨即賺 +30 分！限時內衝破目標分數即爆笑過關！',
+        title: '🎬 導演大字報・開遮抹芒',
+        body: '跟住「🎬 導演大字報」整蠱河馬同隔離田中／網紅賺獎金！甩尾警報撳「☂️ 開遮」，污芒用手指抹乾淨 (+30)！',
       },
     ],
     coachSwipeFood: '👆 按住食物向上滑動，瞄準大口拋入！',
@@ -164,8 +173,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 4',
-        title: '☂️ 尻尾は傘ガード＆画面ゴシゴシ拭き',
-        body: '尻尾警報は「☂️ 傘」でガード！くしゃみや噴射で画面が汚れたら、指でこすって拭き取れば +30 ボーナス！時間内に目標スコア達成でクリア！',
+        title: '🎬 監督カンペ・傘＆画面拭き',
+        body: '「🎬 カンペ指令」でカバ＆横の田中・配信者を巻き込め！尻尾は「☂️ 傘」、汚れは指で拭いて +30！',
       },
     ],
     coachSwipeFood: '👆 エサを押さえて上へスライドして投げよう！',
@@ -253,8 +262,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 4',
-        title: '☂️ Tail Umbrella & Finger Screen Wipe',
-        body: 'Tap "☂️ Umbrella" on Tail Alerts, rub your finger on the screen to wipe off spit/sneeze splatters (+30), and beat the Target Score!',
+        title: '🎬 Director Cue Cards, Umbrella & Wipe',
+        body: 'Follow "🎬 Cue Cards" to prank Kaba-taro & flanking NPCs for bonuses! Hit "☂️ Umbrella" on tail alerts & rub splatters clean (+30)!',
       },
     ],
     coachSwipeFood: '👆 Hold & swipe food UP into his open mouth!',
@@ -1011,7 +1020,10 @@ export type GagVoiceEvent =
   | 'prank_hit'
   | 'tail_alert'
   | 'screen_dirty'
-  | 'screen_clean';
+  | 'screen_clean'
+  | 'mission_new'
+  | 'mission_clear'
+  | 'npc_hit';
 
 const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
   zh: {
@@ -1026,6 +1038,9 @@ const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
     tail_alert: '快啲開遮擋屎呀！',
     screen_dirty: '抹乾淨個芒啦！',
     screen_clean: '乾淨晒！',
+    mission_new: '導演舉牌啦！快做！',
+    mission_clear: '收視爆燈！導演滿意！',
+    npc_hit: '誤中副車爆笑！',
   },
   ja: {
     tiny_seed: 'ちっさ！！',
@@ -1039,6 +1054,9 @@ const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
     tail_alert: '尻尾くるぞ傘ァ！',
     screen_dirty: '画面拭けー！',
     screen_clean: 'ピッカピカ！',
+    mission_new: 'カンペ来たぞ！やれ！',
+    mission_clear: '視聴率爆発！神回や！',
+    npc_hit: '流れ弾直撃やないかい！',
   },
   en: {
     tiny_seed: 'Way too tiny!!',
@@ -1052,6 +1070,9 @@ const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
     tail_alert: 'Umbrella now!!',
     screen_dirty: 'Wipe your screen!',
     screen_clean: 'Squeaky clean!',
+    mission_new: 'Director cue! Do it!',
+    mission_clear: 'Ratings jackpot!!',
+    npc_hit: 'Collateral bonk!!',
   },
 };
 
@@ -1059,4 +1080,254 @@ export function getGagVoiceLine(lang: Language, event: GagVoiceEvent): string {
   const table = GAG_VOICE_LINES[lang] ?? GAG_VOICE_LINES.zh;
   return table[event] ?? GAG_VOICE_LINES.zh[event];
 }
+
+export interface DirectorMissionCopy {
+  badge: string;
+  title: string;
+  instruction: string;
+  clearShout: string;
+}
+
+const DIRECTOR_MISSIONS: Record<
+  Language,
+  Record<DirectorMissionKind, DirectorMissionCopy>
+> = {
+  zh: {
+    burn_tanaka_wig: {
+      badge: '🎬 急急如律令',
+      title: '燒飛田中假髮！',
+      instruction: '餵「核爆山葵」噴火燒甩佢！',
+      clearShout: '田中地中海出土！收視爆！',
+    },
+    feed_influencer_phone: {
+      badge: '🎬 炎上企劃',
+      title: '整喊網紅直播！',
+      instruction: '餵「6K讚手機」激到佢喊！',
+      clearShout: '網紅爆喊99.9K！公關災難！',
+    },
+    stuff_cheek_gulp: {
+      badge: '🎬 大胃挑戰',
+      title: '塞爆腮拍下巴！',
+      instruction: '連塞2啖美食再拍下巴大吞！',
+      clearShout: '一啖吞晒！全場拍爛手掌！',
+    },
+    sneeze_blast_npc: {
+      badge: '🎬 綜藝整蠱',
+      title: '乞嗤吹飛田中！',
+      instruction: '連篤兩下鼻孔噴飛飼育員！',
+      clearShout: '雙連乞嗤吹反田中！神回！',
+    },
+    tiny_seed_rage: {
+      badge: '🎬 死亡冷場',
+      title: '1mm爆射打燈！',
+      instruction: '餵「1mm小豆芽」射爆補光燈！',
+      clearShout: '空氣突然安靜！電成爆炸頭！',
+    },
+    pelt_bystander: {
+      badge: '🎬 誤中副車',
+      title: '掟中隔離觀眾！',
+      instruction: '任何道具直接掟落田中或網紅！',
+      clearShout: '正中紅心！無辜躺槍爆笑！',
+    },
+    sour_lemon_face: {
+      badge: '🎬 顏藝考驗',
+      title: '超酸梅乾崩壞！',
+      instruction: '餵「超酸檸檬」縮成米字嘴！',
+      clearShout: '面容扭曲！表情包誕生！',
+    },
+    sparkle_dentist: {
+      badge: '🎬 偶像覺醒',
+      title: '閃盲眼少女漫！',
+      instruction: '餵「河馬大牙刷」變身男神！',
+      clearShout: '河馬界男神降臨！尖叫聲！',
+    },
+  },
+  ja: {
+    burn_tanaka_wig: {
+      badge: '🎬 緊急カンペ',
+      title: '田中のヅラ燃やせ！',
+      instruction: '「鬼盛りワサビ」で火炎噴射！',
+      clearShout: 'ツルピカ発覚！視聴率爆伸び！',
+    },
+    feed_influencer_phone: {
+      badge: '🎬 炎上ドッキリ',
+      title: '配信者を泣かせろ！',
+      instruction: '「6Kスマホ」丸飲みで号泣！',
+      clearShout: '同接99.9K突破！大炎上や！',
+    },
+    stuff_cheek_gulp: {
+      badge: '🎬 大食い指令',
+      title: '頬パン丸呑みせよ！',
+      instruction: '2個以上詰めてアゴ叩け！',
+      clearShout: '豪快丸呑み！神回キター！',
+    },
+    sneeze_blast_npc: {
+      badge: '🎬 強風ギャグ',
+      title: 'くしゃみで吹き飛ばせ！',
+      instruction: '鼻の穴2連打で田中ズコーッ！',
+      clearShout: '田中大回転！最高やないかい！',
+    },
+    tiny_seed_rage: {
+      badge: '🎬 放送事故級',
+      title: '1mmで照明狙撃！',
+      instruction: '「1mm豆苗」でリング破壊！',
+      clearShout: '静寂からのアフロ爆発！草！',
+    },
+    pelt_bystander: {
+      badge: '🎬 流れ弾指令',
+      title: 'ギャラリー直撃！',
+      instruction: '何でもいいから田中か配信者へ！',
+      clearShout: 'とばっちり直撃！ドッカーン！',
+    },
+    sour_lemon_face: {
+      badge: '🎬 変顔指令',
+      title: '梅干し（＊）顔！',
+      instruction: '「超すっぱレモン」で顔面縮小！',
+      clearShout: '芸術的な梅干し顔やで！',
+    },
+    sparkle_dentist: {
+      badge: '🎬 イケメン化',
+      title: 'キラキラ覚醒せよ！',
+      instruction: '「デカ歯ブラシ」で少女漫画化！',
+      clearShout: '誰やねんこの美男子カバ！',
+    },
+  },
+  en: {
+    burn_tanaka_wig: {
+      badge: '🎬 LIVE CUE',
+      title: 'Torch Tanaka’s Wig!',
+      instruction: 'Feed Wasabi to burn his toupee!',
+      clearShout: 'BALD REVEAL! Ratings explode!',
+    },
+    feed_influencer_phone: {
+      badge: '🎬 DRAMA CUE',
+      title: 'Make Streamer Cry!',
+      instruction: 'Feed 6K Phone to hijack her live!',
+      clearShout: '99.9K viewers! Instant chaos!',
+    },
+    stuff_cheek_gulp: {
+      badge: '🎬 STUNT CUE',
+      title: 'Stuff & Slap Gulp!',
+      instruction: 'Stuff 2+ foods, then slap chin!',
+      clearShout: 'MEGA GULP! Studio goes wild!',
+    },
+    sneeze_blast_npc: {
+      badge: '🎬 PRANK CUE',
+      title: 'Sneeze-Blast Tanaka!',
+      instruction: 'Double-poke nostrils to launch him!',
+      clearShout: 'Yeeted by a hippo sneeze!',
+    },
+    tiny_seed_rage: {
+      badge: '🎬 CRINGE CUE',
+      title: '1mm Seed Snipe!',
+      instruction: 'Feed 1mm Seed to zap her ring light!',
+      clearShout: 'Dead silence + afro boom!',
+    },
+    pelt_bystander: {
+      badge: '🎬 CHAOS CUE',
+      title: 'Hit a Bystander!',
+      instruction: 'Yeet ANY item at Tanaka or 6K-Chan!',
+      clearShout: 'Collateral bonk! Peak TV!',
+    },
+    sour_lemon_face: {
+      badge: '🎬 FACE CUE',
+      title: 'Sour Pucker Face!',
+      instruction: 'Feed Lemon for (*) implosion!',
+      clearShout: 'New meme face unlocked!',
+    },
+    sparkle_dentist: {
+      badge: '🎬 GLOW-UP CUE',
+      title: 'Anime Sparkle Time!',
+      instruction: 'Feed Toothbrush for 90s glow-up!',
+      clearShout: 'Too handsome for this zoo!',
+    },
+  },
+};
+
+export function getDirectorMissionCopy(
+  lang: Language,
+  kind: DirectorMissionKind
+): DirectorMissionCopy {
+  const table = DIRECTOR_MISSIONS[lang] ?? DIRECTOR_MISSIONS.zh;
+  return table[kind] ?? DIRECTOR_MISSIONS.zh[kind];
+}
+
+const TANAKA_SPEECH: Record<Language, Record<TanakaPose, string>> = {
+  zh: {
+    idle: '今日千祈咪搞嘢…',
+    wig_burned: '我個假髮呀！！',
+    sneeze_blown: '吹到反肚啦！',
+    bonked: '邊個掟我呀！',
+    mud_splashed: '又中屎雨呀…',
+    cheering: '收視爆燈啦！',
+  },
+  ja: {
+    idle: '今日は平和にね…',
+    wig_burned: 'ワシのヅラがぁ！',
+    sneeze_blown: 'ズコーッ！！',
+    bonked: '誰や投げたの！',
+    mud_splashed: 'また泥まみれ…',
+    cheering: '視聴率爆伸び！',
+  },
+  en: {
+    idle: 'Keep it calm...',
+    wig_burned: 'MY TOUPEE!!',
+    sneeze_blown: 'I AM AIRBORNE!',
+    bonked: 'OW! Wrong target!',
+    mud_splashed: 'Not again...',
+    cheering: 'Ratings gold!',
+  },
+};
+
+const INFLUENCER_SPEECH: Record<Language, Record<InfluencerPose, string>> = {
+  zh: {
+    idle: '記得俾個讚呀♪',
+    phone_stolen: '還返我手機呀！',
+    seed_sniped: '我個頭爆咗！',
+    bonked: '唔好打頭啦！',
+    mud_splashed: '要被黃標啦！',
+    viral_hype: '破十萬訂閱啦！',
+  },
+  ja: {
+    idle: 'いいね押してね♪',
+    phone_stolen: 'スマホ返してー！',
+    seed_sniped: '髪ボンバーやん！',
+    bonked: '顔はやめてー！',
+    mud_splashed: 'BANされちゃう！',
+    viral_hype: '神回バズり中！',
+  },
+  en: {
+    idle: 'Drop a like♪',
+    phone_stolen: 'MY PHONE!! 😭',
+    seed_sniped: 'MY RING LIGHT!',
+    bonked: 'Watch the face!',
+    mud_splashed: 'DEMONETIZED!',
+    viral_hype: 'GOING VIRAL!!',
+  },
+};
+
+export function getBystanderSpeech(
+  lang: Language,
+  npc: NpcId,
+  pose: TanakaPose | InfluencerPose
+): string {
+  const safeLang: Language = lang in TANAKA_SPEECH ? lang : 'zh';
+  if (npc === 'tanaka') {
+    const table = TANAKA_SPEECH[safeLang];
+    return table[pose as TanakaPose] ?? table.idle;
+  }
+  const table = INFLUENCER_SPEECH[safeLang];
+  return table[pose as InfluencerPose] ?? table.idle;
+}
+
+const DIRECTOR_CARD_TAG: Record<Language, string> = {
+  zh: '🎬 導演指定!',
+  ja: '🎬 カンペ指定!',
+  en: '🎬 CUE ITEM!',
+};
+
+export function getDirectorCardTag(lang: Language): string {
+  return DIRECTOR_CARD_TAG[lang] ?? DIRECTOR_CARD_TAG.zh;
+}
+
 
