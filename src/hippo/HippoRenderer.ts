@@ -1,4 +1,4 @@
-import type { CravingType, HippoMood, HippoRenderState } from '../types';
+import type { ChaosPropId, CravingType, HippoMood, HippoRenderState, ItemId, MicroEventKind } from '../types';
 
 const LOGICAL_W = 960;
 const RAIL_THICKNESS = 26;
@@ -256,6 +256,86 @@ export class HippoRenderer {
     };
   }
 
+  getNostrilHitbox(state: HippoRenderState): { leftX: number; rightX: number; y: number; radius: number } {
+    const isPortrait = Boolean(state.isPortrait);
+    const charScale = isPortrait ? 0.86 : 1.0;
+    const open = this.getEffectiveMouthOpen(state);
+    const stretchX = clamp(state.snoutStretchX ?? 0, -85, 85);
+    const stretchY = clamp(state.snoutStretchY ?? 0, -75, 75);
+    const mood = state.mood;
+    const halfW = mood === 'chewing_happy' || mood === 'tiny_seed_stare' ? 152 : mood === 'fake_closed' ? 142 : 140;
+    const halfH = mood === 'tiny_seed_stare' ? 62 : 56 - open * 12;
+    const snoutCenterY = -12 - open * 24;
+    const localOffsetX = mood === 'sour_pucker' ? 38 : halfW * 0.44;
+    const localY = mood === 'sour_pucker' ? -8 + stretchY : snoutCenterY - halfH * 0.62 + stretchY;
+    return {
+      leftX: state.headX + (-localOffsetX + stretchX) * charScale,
+      rightX: state.headX + (localOffsetX + stretchX) * charScale,
+      y: state.headY + localY * charScale,
+      radius: Math.round(36 * charScale),
+    };
+  }
+
+  getChinSlapZone(state: HippoRenderState): { x: number; y: number; radius: number } {
+    const isPortrait = Boolean(state.isPortrait);
+    const charScale = isPortrait ? 0.86 : 1.0;
+    const open = this.getEffectiveMouthOpen(state);
+    const stuffLevel = clamp(state.cheekStuffLevel ?? state.stuffedItems?.length ?? 0, 0, 4);
+    const stretchX = clamp(state.snoutStretchX ?? 0, -85, 85);
+    const stretchY = clamp(state.snoutStretchY ?? 0, -75, 75);
+    return {
+      x: state.headX + stretchX * 0.65 * charScale,
+      y: state.headY + (82 + open * 32 + stretchY * 0.65) * charScale,
+      radius: Math.round((94 + stuffLevel * 12) * charScale),
+    };
+  }
+
+  getPloverBirdHitbox(state: HippoRenderState): { x: number; y: number; radius: number } | null {
+    const activeEvent: MicroEventKind = state.activeEvent ?? 'none';
+    if (activeEvent !== 'plover_bird' || state.mood === 'tail_propeller') {
+      return null;
+    }
+    const isPortrait = Boolean(state.isPortrait);
+    const charScale = isPortrait ? 0.86 : 1.0;
+    const anchor = this.getPloverBirdLocalAnchor(state);
+    return {
+      x: state.headX + anchor.x * charScale,
+      y: state.headY + anchor.y * charScale,
+      radius: Math.round(30 * charScale),
+    };
+  }
+
+  private getEffectiveMouthOpen(state: HippoRenderState): number {
+    const mood = state.mood;
+    const rawOpen = clamp(state.mouthOpenAmount, 0, 1);
+    if (mood === 'fake_closed') return 0.02;
+    if (mood === 'tiny_seed_stare') return Math.min(rawOpen, 0.1);
+    if (mood === 'vacuum_inhale') return 1.0;
+    if (mood === 'chewing_happy') return 0.16 + Math.abs(Math.sin(state.time * 15)) * 0.18;
+    if (mood === 'phone_burp') return 0.34 + Math.sin(state.time * 8) * 0.05;
+    if (mood === 'rock_bonk') return 0.42;
+    if (mood === 'balloon_shock') return 0.56;
+    if (mood === 'shoujo_sparkle') return Math.max(0.18, rawOpen * 0.4);
+    if (mood === 'spicy_fire') return 0.88 + Math.sin(state.time * 28) * 0.08;
+    if (mood === 'sour_pucker') return 0;
+    return rawOpen;
+  }
+
+  private getPloverBirdLocalAnchor(state: HippoRenderState): { x: number; y: number } {
+    const open = this.getEffectiveMouthOpen(state);
+    const jawY = state.mood === 'sour_pucker' ? 38 : 44 + open * 70;
+    const stretchX = clamp(state.snoutStretchX ?? 0, -85, 85);
+    const stretchY = clamp(state.snoutStretchY ?? 0, -75, 75);
+    return {
+      x: -86 + stretchX * 0.65,
+      y: jawY - 26 + stretchY * 0.65,
+    };
+  }
+
+  private hasChaosProp(state: HippoRenderState, prop: ChaosPropId): boolean {
+    return Boolean(state.mood !== 'tail_propeller' && state.chaosProps && state.chaosProps.includes(prop));
+  }
+
   renderScene(ctx: CanvasRenderingContext2D, width: number, height: number, state: HippoRenderState): void {
     const isPortrait = Boolean(state.isPortrait || height > width * 1.02);
     const charScale = isPortrait ? 0.86 : 1.0;
@@ -307,6 +387,9 @@ export class HippoRenderer {
     // 6. Small lip/chin overlap right over top edge of rail for authentic photo-1.jpg depth!
     if (state.mood !== 'tail_propeller') {
       this.drawRailingChinOverlap(ctx, railY, charScale, state);
+      if ((state.stuffedItems?.length ?? 0) >= 2) {
+        this.drawChinSlapActionBadge(ctx, width, railY, charScale, state);
+      }
     }
 
     // 7. Front atmospheric FX (fever confetti, mood overlays, vacuum speed lines, thought bubble)
@@ -460,7 +543,8 @@ export class HippoRenderer {
     pondTopY: number,
     state: HippoRenderState
   ): void {
-    const sway = Math.sin(state.time * 1.1) * 3;
+    const windPush = state.activeEvent === 'wind_gust' ? (state.windDir ?? 1) * (8 + Math.sin(state.time * 9) * 3) : 0;
+    const sway = Math.sin(state.time * 1.1) * 3 + windPush;
     const canopyDrop = Math.min(44, Math.max(0, (pondTopY - 154) * 0.5));
 
     // Deep jungle bush band across very top
@@ -479,11 +563,11 @@ export class HippoRenderer {
     // Mid bright sunlit leaves evenly distributed across 0..width
     const leafCount = Math.max(12, Math.ceil((width + 64) / 54));
     for (let i = 0; i < leafCount; i++) {
-      const lx = i * 54 - 12 + Math.sin(state.time * 0.9 + i) * 3;
+      const lx = i * 54 - 12 + Math.sin(state.time * 0.9 + i) * 3 + windPush * 0.65;
       const ly = 26 + canopyDrop * 0.78 + (i % 3) * 18;
       ctx.save();
       ctx.translate(lx, ly);
-      ctx.rotate(Math.sin(i * 1.7 + state.time * 0.7) * 0.25);
+      ctx.rotate(Math.sin(i * 1.7 + state.time * 0.7) * 0.25 + windPush * 0.028);
       ctx.fillStyle = i % 2 === 0 ? '#407542' : '#659e4f';
       ctx.strokeStyle = '#1e3823';
       ctx.lineWidth = 2;
@@ -507,11 +591,14 @@ export class HippoRenderer {
         ? [0.08, 0.2, 0.32, 0.68, 0.8, 0.92]
         : [64 / 960, 152 / 960, 248 / 960, 355 / 960, 608 / 960, 712 / 960, 810 / 960, 898 / 960];
     const rainbow = ['#ff3b6b', '#ff9f1c', '#ffe600', '#06d6a0', '#3a86ff', '#c77dff', '#ff5ea8', '#38d9a9'];
+    const windTilt =
+      state.activeEvent === 'wind_gust' ? -(state.windDir ?? 1) * (0.28 + Math.sin(state.time * 11) * 0.09) : 0;
 
     for (let i = 0; i < fracs.length; i++) {
       const x = Math.round(fracs[i] * width);
       const yBase = 68 + canopyDrop + (i % 2) * 12;
-      const swing = Math.sin(state.time * (state.isFever ? 4.2 : 1.7) + i * 0.9) * (state.isFever ? 0.16 : 0.06);
+      const swing =
+        Math.sin(state.time * (state.isFever ? 4.2 : 1.7) + i * 0.9) * (state.isFever ? 0.16 : 0.06) + windTilt;
 
       ctx.save();
       ctx.translate(x, yBase - 30);
@@ -977,6 +1064,15 @@ export class HippoRenderer {
     const t = state.time;
     const open = clamp(state.mouthOpenAmount, 0, 1);
 
+    const isTrackingActive = Boolean(
+      state.isTrackingPointer &&
+        state.eyeTargetX !== undefined &&
+        state.eyeTargetY !== undefined &&
+        (mood === 'idle' || mood === 'mouth_open')
+    );
+    const isScaredTracking = Boolean(isTrackingActive && state.isScaredOfPointer);
+    const isEagerTracking = Boolean(isTrackingActive && !state.isScaredOfPointer);
+
     // Mood-driven whole-head motion & squash/stretch
     let jx = Math.sin(t * 2.2) * 1.6;
     let jy = Math.sin(t * 2.8) * 3.5;
@@ -1038,6 +1134,12 @@ export class HippoRenderer {
       scaleY = 0.96;
     }
 
+    // Rapid panicked horizontal head-shake jitter when player holds a scary trap item!
+    if (isScaredTracking) {
+      jx += Math.sin(t * 48) * 7;
+      rot += Math.sin(t * 48) * 0.025;
+    }
+
     ctx.save();
     ctx.translate(state.headX + jx, state.headY + jy);
     ctx.rotate(rot);
@@ -1045,6 +1147,11 @@ export class HippoRenderer {
 
     // 1. Thick neck & rosy side folds rising from the pond behind head
     this.drawNeckAndCheeks(ctx, state);
+
+    // Persistent Chaos Prop: Glowing swallowed smartphone shining through lower pink throat/neck skin!
+    if (this.hasChaosProp(state, 'glowing_phone_belly')) {
+      this.drawGlowingPhoneBellyProp(ctx, state);
+    }
 
     // Compute smooth skull/brow lift when hippo yawns wide so snout never crowds eyes!
     const skullLift = mood === 'sour_pucker' ? 0 : open * 24;
@@ -1061,17 +1168,37 @@ export class HippoRenderer {
     this.drawForehead(ctx, state);
     ctx.restore();
 
-    // 4. Special mouth & snout branch for sour pucker vs normal/expressive snout
+    // 3b. Persistent Crown Chaos Props: Watermelon Samurai Helmet & 3-Tier Goose-Egg Bump (`三段たんこぶ`)
+    const hasHelmet = this.hasChaosProp(state, 'watermelon_helmet');
+    const hasHeadBump = this.hasChaosProp(state, 'head_bump_bandage');
+    if (hasHelmet || hasHeadBump) {
+      ctx.save();
+      ctx.translate(0, -skullLift * 0.88);
+      if (hasHelmet) {
+        this.drawWatermelonHelmetProp(ctx, state);
+      }
+      if (hasHeadBump) {
+        this.drawHeadBumpBandageProp(ctx, state, hasHelmet);
+      }
+      ctx.restore();
+    }
+
+    // 4. Special mouth & snout branch for sour pucker vs normal/expressive snout (+ stuffed cheeks & rubber stretch)
     if (mood === 'sour_pucker') {
       this.drawSourPuckeredSnout(ctx, state);
     } else {
-      this.drawMouthAndSnout(ctx, state, open);
+      this.drawMouthAndSnout(ctx, state, open, isEagerTracking);
+    }
+
+    // 4b. Egyptian Plover Bird Dentist perched on Kaba-taro's lower left tusk/lip!
+    if (state.activeEvent === 'plover_bird') {
+      this.drawPloverBirdDentist(ctx, state);
     }
 
     // 5. Eyes (drawn cleanly above upper snout ridge for every single mood!)
     ctx.save();
     ctx.translate(0, -skullLift);
-    this.drawEyes(ctx, state);
+    this.drawEyes(ctx, state, charScale, skullLift);
     ctx.restore();
 
     // 6. Red "blood sweat" glistening droplets (`血の汗`)
@@ -1081,6 +1208,247 @@ export class HippoRenderer {
 
     // 7. Mood-specific comedy FX overlays attached directly to Kaba-taro!
     this.drawMoodOverlays(ctx, state, viewW, charScale);
+
+    ctx.restore();
+  }
+
+  private drawGlowingPhoneBellyProp(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+    const t = state.time;
+    const isBuzzing = Math.sin(t * 2.6) > -0.25;
+    const vibX = isBuzzing ? Math.sin(t * 56) * 2.4 : 0;
+    const vibY = isBuzzing ? Math.cos(t * 50) * 1.6 : 0;
+
+    ctx.save();
+    ctx.translate(64 + vibX, 110 + vibY);
+
+    // Subsurface neon-cyan x-ray glow diffusing through his pink lower throat fold
+    const glow = ctx.createRadialGradient(0, 0, 5, 0, 0, 54);
+    glow.addColorStop(0, 'rgba(72, 255, 228, 0.72)');
+    glow.addColorStop(0.48, 'rgba(34, 211, 238, 0.34)');
+    glow.addColorStop(1, 'rgba(34, 211, 238, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 54, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tilted glowing neon-cyan smartphone silhouette shining through skin
+    ctx.save();
+    ctx.rotate(0.32);
+    ctx.fillStyle = 'rgba(8, 125, 148, 0.56)';
+    ctx.strokeStyle = 'rgba(153, 255, 244, 0.92)';
+    ctx.lineWidth = 2.6;
+    roundedRectPath(ctx, -14, -24, 28, 48, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Lit cyan screen inside belly
+    ctx.fillStyle = 'rgba(182, 255, 248, 0.76)';
+    roundedRectPath(ctx, -10.5, -18, 21, 35, 3);
+    ctx.fill();
+
+    // Tiny incoming-call / heart notification glyph on the glowing screen
+    this.drawHeart(ctx, 0, -2, 5.2, '#ff4d8d');
+
+    // Warm rosy skin veil over top so it looks genuinely embedded under his pink skin
+    ctx.fillStyle = 'rgba(214, 118, 126, 0.22)';
+    roundedRectPath(ctx, -15, -25, 30, 50, 6);
+    ctx.fill();
+    ctx.restore();
+
+    // Vibrating comic ring waves `(( 📱 ))` outside his throat skin
+    if (isBuzzing) {
+      ctx.strokeStyle = 'rgba(125, 255, 242, 0.88)';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      for (const side of [-1, 1]) {
+        for (let ring = 0; ring < 2; ring++) {
+          const rr = 26 + ring * 9 + ((t * 18) % 5);
+          const aMid = side < 0 ? Math.PI + 0.15 : 0.15;
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, aMid - 0.52, aMid + 0.52);
+          ctx.stroke();
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  private drawWatermelonHelmetProp(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+    const t = state.time;
+    ctx.save();
+    ctx.translate(-5, -128);
+    ctx.rotate(-0.11 + Math.sin(t * 2.6) * 0.018);
+
+    const rx = 106;
+    const ry = 70;
+
+    // Hollowed-out green half-watermelon dome worn upside-down like a goofy samurai helmet!
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 4, rx, ry, 0, Math.PI, Math.PI * 2);
+    ctx.quadraticCurveTo(0, -10, -rx, 4);
+    ctx.closePath();
+
+    const rindGrad = ctx.createRadialGradient(-28, -38, 10, 0, -12, rx * 1.1);
+    rindGrad.addColorStop(0, '#74c69d');
+    rindGrad.addColorStop(0.45, '#2d9348');
+    rindGrad.addColorStop(1, '#1b4332');
+    ctx.fillStyle = rindGrad;
+    ctx.fill();
+
+    // Clip bold dark-green jagged tiger stripes strictly inside the helmet dome
+    ctx.clip();
+    ctx.strokeStyle = '#0b2b18';
+    ctx.lineWidth = 11;
+    ctx.lineCap = 'round';
+    for (const stripeX of [-72, -36, 0, 36, 72]) {
+      ctx.beginPath();
+      ctx.moveTo(stripeX * 0.55, -ry - 6);
+      ctx.quadraticCurveTo(stripeX * 0.92 + Math.sin(stripeX) * 6, -ry * 0.45, stripeX * 1.05, 14);
+      ctx.stroke();
+    }
+
+    // Glossy sunlit helmet dome shine
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(-38, -36, 28, 11, -0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp outer helmet dome ink stroke
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 4, rx, ry, 0, Math.PI, Math.PI * 2);
+    ctx.stroke();
+
+    // Pale green inner rind band + juicy pink watermelon pulp rim resting across his brow
+    ctx.fillStyle = '#e9f5db';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-rx - 3, 4);
+    ctx.quadraticCurveTo(0, -15, rx + 3, 4);
+    ctx.quadraticCurveTo(0, 2, -rx - 3, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ff4d6d';
+    ctx.beginPath();
+    ctx.moveTo(-rx + 4, 2);
+    ctx.quadraticCurveTo(0, -19, rx - 4, 2);
+    ctx.quadraticCurveTo(0, -7, -rx + 4, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Little goofy top stem pigtail sticking out of the upside-down watermelon crown!
+    ctx.strokeStyle = '#2b580c';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(2, -ry + 4);
+    ctx.quadraticCurveTo(10, -ry - 14, 20, -ry - 8);
+    ctx.stroke();
+
+    // Two glossy black watermelon seeds + pink juice drops stuck comically onto his forehead!
+    for (const [seedX, seedY, seedRot] of [
+      [-26, 15, 0.25],
+      [32, 21, -0.34],
+    ]) {
+      ctx.save();
+      ctx.translate(seedX, seedY);
+      ctx.rotate(seedRot);
+      ctx.fillStyle = 'rgba(255, 77, 109, 0.42)';
+      ctx.beginPath();
+      ctx.arc(0, 2, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1b191c';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.2, 6.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.beginPath();
+      ctx.arc(-1.2, -2, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private drawHeadBumpBandageProp(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    aboveHelmet: boolean
+  ): void {
+    const t = state.time;
+    const pulse = 1 + Math.sin(t * 11) * 0.068;
+
+    ctx.save();
+    ctx.translate(aboveHelmet ? 28 : 22, aboveHelmet ? -192 : -136);
+    ctx.rotate(0.14);
+    ctx.scale(pulse, pulse);
+
+    // Tall 3-tier pulsing pink anime goose-egg bump (`三段たんこぶ`)!
+    const tiers: Array<{ y: number; rx: number; ry: number }> = [
+      { y: 0, rx: 26, ry: 18 },
+      { y: -21, rx: 20, ry: 15 },
+      { y: -40, rx: 14, ry: 12.5 },
+    ];
+    for (const tier of tiers) {
+      const g = ctx.createRadialGradient(-tier.rx * 0.3, tier.y - tier.ry * 0.3, 2, 0, tier.y, tier.rx * 1.2);
+      g.addColorStop(0, '#ffd6e0');
+      g.addColorStop(0.45, '#ff5d8f');
+      g.addColorStop(1, '#c9184a');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(0, tier.y, tier.rx, tier.ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glossy throbbing highlight
+      ctx.fillStyle = 'rgba(255, 245, 248, 0.62)';
+      ctx.beginPath();
+      ctx.ellipse(-tier.rx * 0.34, tier.y - tier.ry * 0.32, tier.rx * 0.28, tier.ry * 0.22, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // White `✕` cross band-aid stuck onto the goose-egg bump!
+    ctx.save();
+    ctx.translate(4, -22);
+    for (const ang of [-0.76, 0.76]) {
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillStyle = '#fff9f2';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      roundedRectPath(ctx, -14, -4, 28, 8, 3.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#f3e8dc';
+    ctx.strokeStyle = 'rgba(35, 31, 36, 0.45)';
+    ctx.lineWidth = 1.4;
+    roundedRectPath(ctx, -4.5, -4.5, 9, 9, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Comic throbbing heat ticks beside the top bump
+    ctx.strokeStyle = '#ff2a55';
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(20, -48);
+    ctx.lineTo(29, -54);
+    ctx.moveTo(22, -39);
+    ctx.lineTo(32, -41);
+    ctx.stroke();
 
     ctx.restore();
   }
@@ -1136,7 +1504,16 @@ export class HippoRenderer {
     const mood = state.mood;
     const isSpicy = mood === 'spicy_fire';
     const isShock = mood === 'balloon_shock';
-    const baseTwitch = mood === 'idle' || mood === 'mouth_open' ? Math.sin(state.time * 4.5) * 0.08 : 0;
+    const isScared = Boolean(
+      state.isTrackingPointer &&
+        state.isScaredOfPointer &&
+        (mood === 'idle' || mood === 'mouth_open')
+    );
+    const baseTwitch = isScared
+      ? Math.sin(state.time * 54) * 0.22
+      : mood === 'idle' || mood === 'mouth_open'
+        ? Math.sin(state.time * 4.5) * 0.08
+        : 0;
 
     for (const side of [-1, 1]) {
       ctx.save();
@@ -1144,7 +1521,7 @@ export class HippoRenderer {
       const ey = -114 + (isShock ? -8 : 0);
       ctx.translate(ex, ey);
       const earRot =
-        side * (isShock ? 0.85 : isSpicy ? 0.6 : mood === 'tiny_seed_stare' ? 0.25 : 0.35) +
+        side * (isShock ? 0.85 : isSpicy ? 0.6 : isScared ? 0.68 : mood === 'tiny_seed_stare' ? 0.25 : 0.35) +
         side * baseTwitch;
       ctx.rotate(earRot);
 
@@ -1243,7 +1620,12 @@ export class HippoRenderer {
     ctx.stroke();
   }
 
-  private drawMouthAndSnout(ctx: CanvasRenderingContext2D, state: HippoRenderState, rawOpen: number): void {
+  private drawMouthAndSnout(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    rawOpen: number,
+    isEagerTracking: boolean
+  ): void {
     const mood = state.mood;
     const isFakeClosed = mood === 'fake_closed';
     const isVacuum = mood === 'vacuum_inhale';
@@ -1264,25 +1646,68 @@ export class HippoRenderer {
     else if (mood === 'shoujo_sparkle') open = Math.max(0.18, open * 0.4);
     else if (mood === 'spicy_fire') open = 0.88 + Math.sin(state.time * 28) * 0.08;
 
-    const mouthTopY = -10 - open * 24;
-    const mouthBotY = 48 + open * 72;
-    const mouthHalfW = 122 + open * 16;
+    const stuffedItems: ItemId[] = state.stuffedItems ?? [];
+    const stuffLevel = clamp(state.cheekStuffLevel ?? stuffedItems.length, 0, 4);
+    const visualOpen = stuffLevel > 0 && !isFakeClosed ? Math.max(open, 0.24 + stuffLevel * 0.04) : open;
 
-    // 1. Deep cavernous mouth cavity (behind upper snout & lower jaw)
-    if (open > 0.05) {
+    const stretchX = clamp(state.snoutStretchX ?? 0, -85, 85);
+    const stretchY = clamp(state.snoutStretchY ?? 0, -75, 75);
+    const stretchMag = Math.hypot(stretchX, stretchY);
+
+    // 0. Enormous Ballooning Hamster-Hippo Cheek Pouches when stuffed (`cheekStuffLevel = 1..4`)!
+    if (stuffLevel > 0) {
+      this.drawStuffedCheekPouches(ctx, state, stuffLevel, visualOpen, stretchX, stretchY);
+    }
+
+    // 0b. Comic Super Mario 64 rubber face stretch tension lines when snout is pulled!
+    if (stretchMag > 8) {
+      this.drawSnoutStretchLines(ctx, stretchX, stretchY, state.time);
+    }
+
+    const mouthTopY = -10 - visualOpen * 24;
+    const mouthBotY = 48 + visualOpen * 72;
+    const mouthHalfW = 122 + visualOpen * 16 + stuffLevel * 4;
+
+    // 1. Deep cavernous mouth cavity (behind upper snout & lower jaw, following elastic jaw stretch)
+    if (visualOpen > 0.05) {
       ctx.save();
+      ctx.translate(stretchX * 0.65, stretchY * 0.65);
+      ctx.rotate(stretchX * 0.0014);
+
       ctx.beginPath();
-      ctx.ellipse(0, (mouthTopY + mouthBotY) * 0.5 + 4, mouthHalfW, (mouthBotY - mouthTopY) * 0.58 + 14, 0, 0, Math.PI * 2);
+      ctx.ellipse(
+        0,
+        (mouthTopY + mouthBotY) * 0.5 + 4,
+        mouthHalfW,
+        (mouthBotY - mouthTopY) * 0.58 + 14,
+        0,
+        0,
+        Math.PI * 2
+      );
 
       if (isVacuum) {
-        const vGrad = ctx.createRadialGradient(0, (mouthTopY + mouthBotY) * 0.5, 10, 0, (mouthTopY + mouthBotY) * 0.5, mouthHalfW);
+        const vGrad = ctx.createRadialGradient(
+          0,
+          (mouthTopY + mouthBotY) * 0.5,
+          10,
+          0,
+          (mouthTopY + mouthBotY) * 0.5,
+          mouthHalfW
+        );
         vGrad.addColorStop(0, '#05020a');
         vGrad.addColorStop(0.55, '#19061f');
         vGrad.addColorStop(0.84, '#6b1433');
         vGrad.addColorStop(1, '#c94c6d');
         ctx.fillStyle = vGrad;
       } else {
-        const mGrad = ctx.createRadialGradient(0, (mouthTopY + mouthBotY) * 0.5 - 6, 12, 0, (mouthTopY + mouthBotY) * 0.5, mouthHalfW);
+        const mGrad = ctx.createRadialGradient(
+          0,
+          (mouthTopY + mouthBotY) * 0.5 - 6,
+          12,
+          0,
+          (mouthTopY + mouthBotY) * 0.5,
+          mouthHalfW
+        );
         mGrad.addColorStop(0, '#4a1223');
         mGrad.addColorStop(0.5, '#9e334e');
         mGrad.addColorStop(0.84, '#e37388');
@@ -1302,9 +1727,10 @@ export class HippoRenderer {
         ctx.save();
         ctx.translate(0, (mouthTopY + mouthBotY) * 0.5);
         for (let i = 0; i < 6; i++) {
-          const prog = ((state.time * 2.2 + i / 6) % 1);
+          const prog = (state.time * 2.2 + i / 6) % 1;
           const rr = (1 - prog) * mouthHalfW * 1.15;
-          ctx.strokeStyle = i % 2 === 0 ? `rgba(255, 120, 160, ${prog * 0.9})` : `rgba(255, 255, 255, ${prog * 0.75})`;
+          ctx.strokeStyle =
+            i % 2 === 0 ? `rgba(255, 120, 160, ${prog * 0.9})` : `rgba(255, 255, 255, ${prog * 0.75})`;
           ctx.lineWidth = 3 + (1 - prog) * 3;
           ctx.beginPath();
           ctx.ellipse(0, 0, rr, rr * 0.72, state.time * 4 + i, 0, Math.PI * 1.65);
@@ -1334,7 +1760,7 @@ export class HippoRenderer {
         ctx.strokeStyle = '#752336';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.ellipse(0, tongueY, tongueW, 24 + open * 8, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, tongueY, tongueW, 24 + visualOpen * 8, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
@@ -1346,16 +1772,22 @@ export class HippoRenderer {
         ctx.lineTo(0, tongueY + 14);
         ctx.stroke();
 
-        // Subtle glowing mouth target ring when wide open (`mouth_open`)
-        if (mood === 'mouth_open' && open >= 0.45) {
-          const pulse = 1 + Math.sin(state.time * 8) * 0.06;
+        // Colorful crammed food chunks jammed inside his cheeks & mouth!
+        if (stuffedItems.length > 0) {
+          this.drawStuffedFoodChunks(ctx, stuffedItems, mouthTopY, mouthBotY, state.time);
+        }
+
+        // Subtle glowing mouth target ring when wide open (`mouth_open` or `closeup_frenzy`)
+        const isFrenzy = state.activeEvent === 'closeup_frenzy';
+        if ((mood === 'mouth_open' && visualOpen >= 0.45) || isFrenzy) {
+          const pulse = 1 + Math.sin(state.time * (isFrenzy ? 13 : 8)) * (isFrenzy ? 0.09 : 0.06);
           ctx.save();
           ctx.translate(0, (mouthTopY + mouthBotY) * 0.5 + 8);
           ctx.scale(pulse, pulse);
           ctx.setLineDash([12, 9]);
-          ctx.lineDashOffset = -state.time * 28;
-          ctx.strokeStyle = 'rgba(255, 246, 180, 0.85)';
-          ctx.lineWidth = 3.5;
+          ctx.lineDashOffset = -state.time * (isFrenzy ? 44 : 28);
+          ctx.strokeStyle = isFrenzy ? 'rgba(255, 212, 59, 0.94)' : 'rgba(255, 246, 180, 0.85)';
+          ctx.lineWidth = isFrenzy ? 4.4 : 3.5;
           ctx.beginPath();
           ctx.ellipse(0, 0, 56, 36, 0, 0, Math.PI * 2);
           ctx.stroke();
@@ -1363,7 +1795,7 @@ export class HippoRenderer {
         }
 
         // Glistening saliva strands near corners when wide open
-        if (open > 0.55 && mood !== 'phone_burp') {
+        if (visualOpen > 0.55 && mood !== 'phone_burp') {
           ctx.strokeStyle = 'rgba(255, 248, 252, 0.65)';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
@@ -1377,7 +1809,14 @@ export class HippoRenderer {
 
       // Phone green glow radiating from throat!
       if (isPhone) {
-        const pg = ctx.createRadialGradient(0, (mouthTopY + mouthBotY) * 0.5, 6, 0, (mouthTopY + mouthBotY) * 0.5, 110);
+        const pg = ctx.createRadialGradient(
+          0,
+          (mouthTopY + mouthBotY) * 0.5,
+          6,
+          0,
+          (mouthTopY + mouthBotY) * 0.5,
+          110
+        );
         pg.addColorStop(0, 'rgba(130, 255, 200, 0.92)');
         pg.addColorStop(0.5, 'rgba(40, 220, 145, 0.45)');
         pg.addColorStop(1, 'rgba(40, 220, 145, 0)');
@@ -1388,13 +1827,533 @@ export class HippoRenderer {
       ctx.restore();
     }
 
-    // 2. Lower Jaw & Rosy Lip Rim + Chunky Peg Tusks
-    const jawY = 44 + open * 70;
-    this.drawLowerJaw(ctx, state, jawY, open);
+    // 2. Lower Jaw & Rosy Lip Rim + Chunky Peg Tusks (following elastic jaw stretch)
+    const jawY = 44 + visualOpen * 70;
+    ctx.save();
+    ctx.translate(stretchX * 0.65, stretchY * 0.65);
+    ctx.rotate(stretchX * 0.0014);
+    this.drawLowerJaw(ctx, state, jawY, visualOpen);
+    ctx.restore();
 
-    // 3. Upper Huge Wet Bristly Snout (the star of photo-1.jpg!)
-    const snoutCenterY = -12 - open * 24;
-    this.drawUpperSnout(ctx, state, snoutCenterY, open);
+    // 3. Upper Huge Wet Bristly Snout (the star of photo-1.jpg, squishily stretchable!)
+    const snoutCenterY = -12 - visualOpen * 24;
+    this.drawUpperSnout(ctx, state, snoutCenterY, visualOpen, stretchX, stretchY);
+
+    // 4. Glossy swinging translucent drool strands (`ヨダレ`) when staring eagerly at food in hand!
+    if (isEagerTracking) {
+      this.drawEagerDroolStrands(ctx, state, jawY, stretchX, stretchY);
+    }
+  }
+
+  private drawStuffedCheekPouches(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    stuffLevel: number,
+    open: number,
+    stretchX: number,
+    stretchY: number
+  ): void {
+    const t = state.time;
+    const frac = clamp(stuffLevel / 4, 0.25, 1);
+    // Scales up to 2.3x wider at level 4 for huge cartoon hamster-hippo cheek pouches!
+    const widthMul = 1 + frac * 1.3;
+    const pouchRx = 33 * widthMul;
+    const pouchRy = 34 + stuffLevel * 9;
+    const baseOffsetX = 114 + stuffLevel * 18;
+    const baseY = 30 + open * 24;
+    const trembleSpeed = 12 + stuffLevel * 11;
+    const trembleAmp = stuffLevel >= 3 ? (stuffLevel - 2) * 2.4 : 0.7;
+
+    ctx.save();
+    ctx.translate(stretchX * 0.72, stretchY * 0.72);
+
+    for (const side of [-1, 1]) {
+      const wobbleX = Math.sin(t * trembleSpeed + side * 1.3) * trembleAmp;
+      const wobbleY = Math.cos(t * (trembleSpeed * 0.85) + side) * (trembleAmp * 0.75);
+      const cx = side * baseOffsetX + wobbleX;
+      const cy = baseY + wobbleY;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(side * (0.12 + frac * 0.08));
+
+      // Stretched fleshy rosy-grey balloon cheek skin gradient
+      const pouchGrad = ctx.createRadialGradient(-side * pouchRx * 0.22, -pouchRy * 0.28, 6, 0, 0, pouchRx * 1.18);
+      pouchGrad.addColorStop(0, '#ffd6de');
+      pouchGrad.addColorStop(0.38, '#e88d96');
+      pouchGrad.addColorStop(0.76, '#9c6e69');
+      pouchGrad.addColorStop(1, '#5e4644');
+
+      ctx.fillStyle = pouchGrad;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pouchRx, pouchRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vivid rosy-pink overstuffed pressure blush on the outer bulge
+      const blushAlpha = 0.26 + frac * 0.42 + (stuffLevel >= 3 ? Math.sin(t * 18) * 0.08 : 0);
+      ctx.fillStyle = `rgba(255, 68, 118, ${clamp(blushAlpha, 0.2, 0.78)})`;
+      ctx.beginPath();
+      ctx.ellipse(side * pouchRx * 0.16, 4, pouchRx * 0.62, pouchRy * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glossy water-balloon specular stretch sheen!
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+      ctx.beginPath();
+      ctx.ellipse(side * pouchRx * 0.22, -pouchRy * 0.42, pouchRx * 0.42, pouchRy * 0.18, side * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.beginPath();
+      ctx.arc(side * pouchRx * 0.48, -pouchRy * 0.22, 4.5 + frac * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner cheek pinch crease where pouch balloons out from his jaw
+      ctx.strokeStyle = 'rgba(72, 32, 38, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-side * pouchRx * 0.55, 0, pouchRy * 0.55, side < 0 ? -0.7 : Math.PI - 0.7, side < 0 ? 0.7 : Math.PI + 0.7);
+      ctx.stroke();
+
+      // Level 3–4 critical overstuff trembling pressure lines & flying sweat drops!
+      if (stuffLevel >= 3) {
+        const pulseOut = 8 + Math.abs(Math.sin(t * 26 + side)) * 6;
+        ctx.strokeStyle = stuffLevel >= 4 ? '#ff3b6b' : '#ffe066';
+        ctx.lineWidth = 3.4;
+        for (let arcIdx = 0; arcIdx < 2; arcIdx++) {
+          const rr = pouchRx + pulseOut + arcIdx * 8;
+          const aCenter = side < 0 ? Math.PI : 0;
+          ctx.beginPath();
+          ctx.arc(0, 0, rr, aCenter - 0.42, aCenter + 0.42);
+          ctx.stroke();
+        }
+
+        // Tiny panicked pressure sweat bead popping off bulging cheek
+        const dropPhase = (t * 3.2 + (side < 0 ? 0 : 0.5)) % 1;
+        ctx.fillStyle = '#74c0fc';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(
+          side * (pouchRx + 14 + dropPhase * 18),
+          -pouchRy * 0.55 - dropPhase * 10,
+          3.8,
+          6.2,
+          side * 0.45,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private drawStuffedFoodChunks(
+    ctx: CanvasRenderingContext2D,
+    stuffedItems: ItemId[],
+    mouthTopY: number,
+    mouthBotY: number,
+    time: number
+  ): void {
+    const midY = (mouthTopY + mouthBotY) * 0.5;
+    const slots: Array<{ x: number; y: number; rot: number; scale: number }> = [
+      { x: -64, y: mouthBotY - 24, rot: -0.34, scale: 1.05 },
+      { x: 64, y: mouthBotY - 24, rot: 0.32, scale: 1.05 },
+      { x: -26, y: midY + 10, rot: 0.2, scale: 0.98 },
+      { x: 28, y: midY + 8, rot: -0.24, scale: 1.02 },
+    ];
+
+    ctx.save();
+    const count = Math.min(stuffedItems.length, slots.length);
+    for (let i = 0; i < count; i++) {
+      const slot = slots[i];
+      const bob = Math.sin(time * 11 + i * 1.7) * 2.5;
+      this.drawStuffedFoodSingleChunk(ctx, stuffedItems[i], slot.x, slot.y + bob, slot.rot, slot.scale);
+    }
+    ctx.restore();
+  }
+
+  private drawStuffedFoodSingleChunk(
+    ctx: CanvasRenderingContext2D,
+    itemId: ItemId,
+    x: number,
+    y: number,
+    rot: number,
+    chunkScale: number
+  ): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(chunkScale, chunkScale);
+
+    if (itemId === 'watermelon') {
+      // Big red-and-green striped watermelon wedge jammed sideways!
+      ctx.fillStyle = '#2b9348';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 27, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ff4d6d';
+      ctx.beginPath();
+      ctx.arc(0, -1, 21, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = INK;
+      for (const seedX of [-9, 0, 9]) {
+        ctx.beginPath();
+        ctx.ellipse(seedX, 8, 2, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (itemId === 'cabbage') {
+      // Ruffled bright green cabbage leaves & crisp white ribs!
+      ctx.fillStyle = '#51cf66';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(-8, 2, 16, 0, Math.PI * 2);
+      ctx.arc(9, 0, 15, 0, Math.PI * 2);
+      ctx.arc(0, -8, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#e9fac8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 12);
+      ctx.lineTo(0, -8);
+      ctx.moveTo(0, 2);
+      ctx.lineTo(-9, -4);
+      ctx.moveTo(0, 2);
+      ctx.lineTo(9, -3);
+      ctx.stroke();
+    } else if (itemId === 'pumpkin') {
+      // Chunky ribbed orange kabocha pumpkin slice!
+      ctx.fillStyle = '#ff922b';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 24, 17, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#2b8a3e';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 23, 0.25, Math.PI - 0.25);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffd43b';
+      ctx.beginPath();
+      ctx.ellipse(0, -3, 15, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (itemId === 'onigiri') {
+      // Plump white rice-ball triangle with crisp dark nori seaweed wrap!
+      ctx.fillStyle = '#fffdf7';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -21);
+      ctx.quadraticCurveTo(23, 8, 18, 16);
+      ctx.lineTo(-18, 16);
+      ctx.quadraticCurveTo(-23, 8, 0, -21);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#212529';
+      ctx.fillRect(-10, 1, 20, 15);
+    } else if (itemId === 'golden_melon') {
+      // Sparkling golden melon chunk!
+      ctx.fillStyle = '#ffd43b';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fff9db';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-14, -6);
+      ctx.lineTo(14, 6);
+      ctx.moveTo(-14, 6);
+      ctx.lineTo(14, -6);
+      ctx.stroke();
+    } else {
+      // Fallback colorful treat chunk for any other item ID
+      ctx.fillStyle = '#ff8787';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 19, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  private drawSnoutStretchLines(
+    ctx: CanvasRenderingContext2D,
+    stretchX: number,
+    stretchY: number,
+    time: number
+  ): void {
+    const pullAng = Math.atan2(stretchY, stretchX);
+    const mag = Math.hypot(stretchX, stretchY);
+    const intensity = clamp((mag - 8) / 55, 0.15, 1);
+
+    ctx.save();
+    // Taut elastic skin tension streaks anchoring back toward face center
+    ctx.strokeStyle = `rgba(255, 243, 191, ${0.45 + intensity * 0.45})`;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    for (const perp of [-1, 0, 1]) {
+      const normalX = -Math.sin(pullAng) * perp * 68;
+      const normalY = Math.cos(pullAng) * perp * 44;
+      ctx.beginPath();
+      ctx.moveTo(normalX * 0.85, normalY * 0.85);
+      ctx.quadraticCurveTo(
+        normalX + stretchX * 0.45,
+        normalY + stretchY * 0.45,
+        normalX + stretchX * 0.92,
+        normalY + stretchY * 0.92
+      );
+      ctx.stroke();
+    }
+
+    // Comic rubber bounce arcs (`ビヨ〜ン!`) vibrating around pulled snout rim
+    const rimX = stretchX + Math.cos(pullAng) * 148;
+    const rimY = -12 + stretchY + Math.sin(pullAng) * 68;
+    ctx.strokeStyle = '#ffe066';
+    ctx.lineWidth = 3.6;
+    for (let ring = 0; ring < 2; ring++) {
+      const rr = 18 + ring * 10 + Math.sin(time * 28 + ring) * 3;
+      ctx.beginPath();
+      ctx.arc(rimX, rimY, rr, pullAng - 0.65, pullAng + 0.65);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawEagerDroolStrands(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    jawY: number,
+    stretchX: number,
+    stretchY: number
+  ): void {
+    const t = state.time;
+    const aimBias =
+      state.eyeTargetX !== undefined ? clamp((state.eyeTargetX - state.headX) * 0.055, -14, 14) : 0;
+
+    ctx.save();
+    for (const side of [-1, 1]) {
+      const cornerX = side * 96 + stretchX * 0.68;
+      const cornerY = jawY - 8 + stretchY * 0.68;
+      const strandLen = (side < 0 ? 52 : 40) + Math.sin(t * 5.8 + (side < 0 ? 0 : 1.9)) * 11;
+      const swingX = aimBias + Math.sin(t * 6.4 + side * 1.4) * 6;
+      const tipX = cornerX + swingX;
+      const tipY = cornerY + strandLen;
+
+      // Translucent glossy aqua-white drool strand (`ヨダレ`)
+      const droolGrad = ctx.createLinearGradient(cornerX, cornerY, tipX, tipY + 10);
+      droolGrad.addColorStop(0, 'rgba(215, 248, 255, 0.55)');
+      droolGrad.addColorStop(0.65, 'rgba(186, 242, 255, 0.85)');
+      droolGrad.addColorStop(1, 'rgba(125, 224, 252, 0.94)');
+
+      ctx.fillStyle = droolGrad;
+      ctx.strokeStyle = 'rgba(56, 152, 196, 0.82)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cornerX - 5.5, cornerY);
+      ctx.quadraticCurveTo(cornerX - 3 + swingX * 0.45, cornerY + strandLen * 0.55, tipX - 5.5, tipY - 4);
+      ctx.arc(tipX, tipY, 6.2, Math.PI, 0, true);
+      ctx.quadraticCurveTo(cornerX + 3 + swingX * 0.45, cornerY + strandLen * 0.55, cornerX + 5.5, cornerY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Crisp white wet highlight along strand & plump bottom droplet
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cornerX - 1.5, cornerY + 6);
+      ctx.quadraticCurveTo(cornerX + swingX * 0.45 - 1.5, cornerY + strandLen * 0.52, tipX - 2, tipY - 2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(tipX - 2, tipY + 1, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Secondary tiny dripping bead falling below main drool strand
+      const dripCycle = (t * 2.1 + (side < 0 ? 0.15 : 0.65)) % 1;
+      ctx.fillStyle = `rgba(165, 238, 255, ${(1 - dripCycle) * 0.85})`;
+      ctx.beginPath();
+      ctx.ellipse(tipX + swingX * 0.15, tipY + 10 + dripCycle * 22, 2.8, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawPloverBirdDentist(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+    const t = state.time;
+    const anchor = this.getPloverBirdLocalAnchor(state);
+    const peckWave = Math.sin(t * 15);
+    const peck = Math.max(0, peckWave);
+    const hopY = -Math.abs(Math.sin(t * 7.5)) * 2.5;
+
+    ctx.save();
+    ctx.translate(anchor.x, anchor.y + hopY);
+
+    // Tiny orange bird feet gripping Kaba-taro's lower left tusk/lip
+    ctx.strokeStyle = '#e8590c';
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-5, 10);
+    ctx.lineTo(-7, 18);
+    ctx.moveTo(-7, 18);
+    ctx.lineTo(-12, 20);
+    ctx.moveTo(-7, 18);
+    ctx.lineTo(-3, 20);
+    ctx.moveTo(4, 10);
+    ctx.lineTo(5, 18);
+    ctx.moveTo(5, 18);
+    ctx.lineTo(1, 20);
+    ctx.moveTo(5, 18);
+    ctx.lineTo(9, 20);
+    ctx.stroke();
+
+    // Pecking body + head group leaning right toward the left tusk (`ツンツン♪`)
+    ctx.save();
+    ctx.rotate(0.12 + peck * 0.36);
+
+    // Cute stubby tail feathers
+    ctx.fillStyle = '#495057';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-14, 2);
+    ctx.lineTo(-27, -5);
+    ctx.lineTo(-24, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Chubby golden-yellow Plover body (`コチドリ`)
+    const bodyGrad = ctx.createRadialGradient(-4, -4, 3, 0, 2, 22);
+    bodyGrad.addColorStop(0, '#fff3bf');
+    bodyGrad.addColorStop(0.5, '#ffd43b');
+    bodyGrad.addColorStop(1, '#f08c00');
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(-2, 2, 17, 13.5, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Fluffy cream breast & iconic dark Egyptian Plover chest band
+    ctx.fillStyle = '#fff9db';
+    ctx.beginPath();
+    ctx.ellipse(5, 4, 10, 8.5, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#2b2d42';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(2, -1, 11, -0.2, 1.15);
+    ctx.stroke();
+
+    // Fluttering little wing
+    ctx.fillStyle = '#fab005';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(-5, 2, 9.5, 5.8, -0.28 - peck * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Adorable round chubby bird head
+    ctx.fillStyle = '#ffe066';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(9, -11, 11.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cute miniature dentist head-mirror strap & shiny silver reflector disc!
+    ctx.strokeStyle = '#343a40';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(9, -11, 11.2, Math.PI * 1.12, Math.PI * 1.92);
+    ctx.stroke();
+    ctx.fillStyle = '#e9ecef';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(16, -20, 4.8, 3.4, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Sharp orange dentist beak bobbing right onto the tusk
+    ctx.fillStyle = '#ff6b00';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(19, -13);
+    ctx.lineTo(30, -10);
+    ctx.lineTo(19, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright bead eye + rosy cheek dot
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(12.5, -12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(13.3, -12.8, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 107, 107, 0.65)';
+    ctx.beginPath();
+    ctx.arc(9.5, -8, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // Tooth-cleaning sparkle stars popping where beak cleans tusk + `"ツンツン♪"` note!
+    const starScale = 0.65 + peck * 0.65;
+    this.drawFourPointStar(ctx, 27, -4, 7.5 * starScale, '#74c0fc');
+    this.drawFourPointStar(ctx, 21, -18, 6 * (0.7 + Math.sin(t * 11) * 0.3), '#fff9db');
+
+    ctx.font = '900 12px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.6;
+    ctx.strokeStyle = INK;
+    ctx.strokeText('ツンツン♪', -4, -30);
+    ctx.fillStyle = '#fff3bf';
+    ctx.fillText('ツンツン♪', -4, -30);
+
+    ctx.restore();
   }
 
   private drawLowerJaw(ctx: CanvasRenderingContext2D, state: HippoRenderState, jawY: number, open: number): void {
@@ -1402,6 +2361,7 @@ export class HippoRenderer {
     const isVacuum = state.mood === 'vacuum_inhale';
     const isFakeClosed = state.mood === 'fake_closed';
     const isChewing = state.mood === 'chewing_happy';
+    const stuffedItems: ItemId[] = state.stuffedItems ?? [];
 
     ctx.save();
 
@@ -1437,6 +2397,15 @@ export class HippoRenderer {
           this.drawFourPointStar(ctx, 2, -tk.h * 0.55, 8 + Math.sin(state.time * 12 + tk.x) * 3, '#fff9db');
         }
         ctx.restore();
+      }
+
+      // Extra crammed food corners peeking hilariously out between his lower tusks!
+      if (stuffedItems.length > 0) {
+        const leftItem = stuffedItems[0];
+        this.drawStuffedFoodSingleChunk(ctx, leftItem, -92, jawY - 18, -0.52, 0.72);
+        if (stuffedItems.length >= 2) {
+          this.drawStuffedFoodSingleChunk(ctx, stuffedItems[1], 92, jawY - 18, 0.52, 0.72);
+        }
       }
 
       // Dirty teeth crumbs (green cabbage leaf & orange pumpkin mash!)
@@ -1548,7 +2517,14 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawUpperSnout(ctx: CanvasRenderingContext2D, state: HippoRenderState, cy: number, open: number): void {
+  private drawUpperSnout(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    cy: number,
+    open: number,
+    stretchX: number,
+    stretchY: number
+  ): void {
     const mood = state.mood;
     const isSpicy = mood === 'spicy_fire';
     const isVacuum = mood === 'vacuum_inhale';
@@ -1556,12 +2532,18 @@ export class HippoRenderer {
     const isChewing = mood === 'chewing_happy';
     const isTiny = mood === 'tiny_seed_stare';
     const isPhone = mood === 'phone_burp';
+    const hasSoot = this.hasChaosProp(state, 'soot_snout');
 
     const halfW = isChewing ? 152 : isTiny ? 152 : isFakeClosed ? 142 : 140;
     const halfH = isTiny ? 62 : 56 - open * 12;
 
+    const stretchScaleX = 1 + Math.abs(stretchX) * 0.0022 - Math.abs(stretchY) * 0.0009;
+    const stretchScaleY = 1 + Math.abs(stretchY) * 0.0024 - Math.abs(stretchX) * 0.0008;
+
     ctx.save();
-    ctx.translate(0, cy);
+    ctx.translate(stretchX, cy + stretchY);
+    ctx.rotate(stretchX * 0.0022);
+    ctx.scale(stretchScaleX, stretchScaleY);
 
     // Subtle upper stubby side tusks peeking when mouth wide open
     if (open > 0.38) {
@@ -1647,8 +2629,18 @@ export class HippoRenderer {
     // Dozens of deterministic stiff pale bristles & dimpled pores!
     this.drawSnoutBristles(ctx, halfW, halfH, mood === 'tiny_seed_stare' ? 1.15 : 1);
 
+    // Persistent Chaos Prop: Charred comic black soot blast-rings around both nostrils!
+    if (hasSoot) {
+      this.drawSootSnoutBlastRings(ctx, halfW, halfH);
+    }
+
     // Upturned rosy-pink hippo nostrils on top of snout (photo-1.jpg signature!)
     this.drawNostrils(ctx, state, halfW, halfH);
+
+    // Persistent Chaos Prop: Two lazy curling grey smoke wisps rising from charred nostrils!
+    if (hasSoot && !isSpicy) {
+      this.drawSootSnoutSmokeWisps(ctx, halfW, halfH, state.time);
+    }
 
     // Smug grin dimple corners for fake_closed
     if (isFakeClosed) {
@@ -1724,6 +2716,82 @@ export class HippoRenderer {
     ctx.restore();
   }
 
+  private drawSootSnoutBlastRings(ctx: CanvasRenderingContext2D, halfW: number, halfH: number): void {
+    ctx.save();
+    for (const side of [-1, 1]) {
+      const nx = side * (halfW * 0.44);
+      const ny = -halfH * 0.62;
+
+      ctx.save();
+      ctx.translate(nx, ny);
+      ctx.rotate(side * -0.18);
+
+      // Soft charred charcoal blast halo around nostril
+      const sootGrad = ctx.createRadialGradient(0, 0, 12, 0, 0, 48);
+      sootGrad.addColorStop(0, 'rgba(18, 16, 18, 0.88)');
+      sootGrad.addColorStop(0.58, 'rgba(32, 28, 30, 0.62)');
+      sootGrad.addColorStop(1, 'rgba(32, 28, 30, 0)');
+      ctx.fillStyle = sootGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 48, 31, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Comic starburst ash streaks radiating from blast
+      ctx.strokeStyle = 'rgba(22, 19, 21, 0.72)';
+      ctx.lineWidth = 2.8;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + side * 0.2;
+        const r0 = 24;
+        const r1 = 36 + (i % 2) * 10;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0 * 0.62);
+        ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1 * 0.65);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Extra powdery ash smudge speckles across center snout bridge
+    ctx.fillStyle = 'rgba(26, 22, 24, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(0, -halfH * 0.42, 26, 10, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawSootSnoutSmokeWisps(
+    ctx: CanvasRenderingContext2D,
+    halfW: number,
+    halfH: number,
+    time: number
+  ): void {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      const nx = side * (halfW * 0.44);
+      const ny = -halfH * 0.62 - 8;
+
+      // Lazy curling grey cartoon smoke wisp rising above each scorched nostril
+      const smokeGrad = ctx.createLinearGradient(nx, ny, nx + side * 18, ny - 64);
+      smokeGrad.addColorStop(0, 'rgba(185, 190, 198, 0.72)');
+      smokeGrad.addColorStop(0.6, 'rgba(218, 223, 230, 0.46)');
+      smokeGrad.addColorStop(1, 'rgba(235, 238, 242, 0)');
+      ctx.strokeStyle = smokeGrad;
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      for (let k = 0; k <= 8; k++) {
+        const frac = k / 8;
+        const wy = ny - frac * 62;
+        const wx = nx + side * frac * 12 + Math.sin(time * 2.8 + frac * 4.5 + side) * (5 + frac * 7);
+        if (k === 0) ctx.moveTo(wx, wy);
+        else ctx.lineTo(wx, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   private drawSnoutBristles(ctx: CanvasRenderingContext2D, halfW: number, halfH: number, lenMul: number): void {
     ctx.lineCap = 'round';
     for (const b of this.bristles) {
@@ -1752,7 +2820,11 @@ export class HippoRenderer {
   private drawNostrils(ctx: CanvasRenderingContext2D, state: HippoRenderState, halfW: number, halfH: number): void {
     const mood = state.mood;
     const isSpicy = mood === 'spicy_fire';
-    const flare =
+    const hasSoot = this.hasChaosProp(state, 'soot_snout');
+    const twitch = clamp(state.nostrilTwitch ?? 0, 0, 1);
+    const isTwitching = twitch > 0.05;
+
+    const baseFlare =
       isSpicy
         ? 1.28 + Math.sin(state.time * 24) * 0.14
         : mood === 'vacuum_inhale'
@@ -1760,18 +2832,23 @@ export class HippoRenderer {
           : mood === 'mouth_open'
             ? 1.08
             : 1 + Math.sin(state.time * 2.2) * 0.05;
+    const flare = isTwitching
+      ? baseFlare * (1 + twitch * 0.34 + Math.sin(state.time * 58) * 0.13 * twitch)
+      : baseFlare;
 
     for (const side of [-1, 1]) {
-      const nx = side * (halfW * 0.44);
-      const ny = -halfH * 0.62;
+      const twitchJx = isTwitching ? Math.sin(state.time * 64 + side * 1.7) * 3.5 * twitch : 0;
+      const twitchJy = isTwitching ? Math.cos(state.time * 56 + side) * 2.5 * twitch : 0;
+      const nx = side * (halfW * 0.44) + twitchJx;
+      const ny = -halfH * 0.62 + twitchJy;
 
       ctx.save();
       ctx.translate(nx, ny);
       ctx.rotate(side * -0.18);
       ctx.scale(flare, flare);
 
-      // Outer fleshy nostril hood
-      ctx.fillStyle = isSpicy ? '#c93424' : '#584e49';
+      // Outer fleshy nostril hood (flushes bright rosy-crimson when pre-sneeze twitching!)
+      ctx.fillStyle = isTwitching ? '#e03131' : isSpicy ? '#c93424' : hasSoot ? '#342e2d' : '#584e49';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -1780,7 +2857,7 @@ export class HippoRenderer {
       ctx.stroke();
 
       // Rosy pink inner nostril lining (super vivid in photo-1.jpg!)
-      ctx.fillStyle = isSpicy ? '#ff8b3d' : '#e68e8a';
+      ctx.fillStyle = isTwitching ? '#ff758f' : isSpicy ? '#ff8b3d' : '#e68e8a';
       ctx.beginPath();
       ctx.ellipse(0, 1, 20, 9.5, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1829,12 +2906,49 @@ export class HippoRenderer {
 
       ctx.restore();
     }
+
+    // Pre-sneeze tickle zigzags & comic `"ムズムズ…"` floating above vibrating nostrils!
+    if (isTwitching) {
+      ctx.save();
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const side of [-1, 1]) {
+        const zx = side * (halfW * 0.46);
+        const zy = -halfH * 0.62 - 22;
+        ctx.beginPath();
+        ctx.moveTo(zx - side * 10, zy + 4);
+        ctx.lineTo(zx - side * 3, zy - 7);
+        ctx.lineTo(zx + side * 3, zy + 1);
+        ctx.lineTo(zx + side * 12, zy - 11);
+        ctx.stroke();
+      }
+
+      const txtJx = Math.sin(state.time * 48) * 2.2;
+      ctx.font = '900 15px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = INK;
+      ctx.strokeText('ムズムズ…!', txtJx, -halfH - 16);
+      ctx.fillStyle = '#ff8787';
+      ctx.fillText('ムズムズ…!', txtJx, -halfH - 16);
+      ctx.restore();
+    }
   }
 
   private drawSourPuckeredSnout(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+    const stuffLevel = clamp(state.cheekStuffLevel ?? state.stuffedItems?.length ?? 0, 0, 4);
+    const stretchX = clamp(state.snoutStretchX ?? 0, -85, 85);
+    const stretchY = clamp(state.snoutStretchY ?? 0, -75, 75);
+
+    if (stuffLevel > 0) {
+      this.drawStuffedCheekPouches(ctx, state, stuffLevel, 0, stretchX, stretchY);
+    }
+
     // Hilarious imploded umeboshi (*) wrinkled star snout!
     ctx.save();
-    ctx.translate(0, 18);
+    ctx.translate(stretchX, 18 + stretchY);
 
     // Shriveled inward pink-grey cheek skin
     const pGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, 96);
@@ -1896,7 +3010,7 @@ export class HippoRenderer {
     // Neon sour yellow lightning bolts radiating out!
     ctx.strokeStyle = '#fff000';
     ctx.lineWidth = 4;
-    for (let side of [-1, 1]) {
+    for (const side of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(side * 102, -32);
       ctx.lineTo(side * 130, -48);
@@ -1915,9 +3029,23 @@ export class HippoRenderer {
     ctx.restore();
   }
 
-  private drawEyes(ctx: CanvasRenderingContext2D, state: HippoRenderState): void {
+  private drawEyes(
+    ctx: CanvasRenderingContext2D,
+    state: HippoRenderState,
+    charScale: number,
+    skullLift: number
+  ): void {
     const mood = state.mood;
+    const isTrackingActive = Boolean(
+      state.isTrackingPointer &&
+        state.eyeTargetX !== undefined &&
+        state.eyeTargetY !== undefined &&
+        (mood === 'idle' || mood === 'mouth_open')
+    );
+    const isScaredTracking = Boolean(isTrackingActive && state.isScaredOfPointer);
+    const isEagerTracking = Boolean(isTrackingActive && !state.isScaredOfPointer);
     const isBlinking =
+      !isTrackingActive &&
       (mood === 'idle' || mood === 'mouth_open') &&
       Math.sin(state.time * 0.9) > 0.96;
 
@@ -2134,8 +3262,105 @@ export class HippoRenderer {
         ctx.moveTo(-16, 4);
         ctx.quadraticCurveTo(0, 10, 16, 4);
         ctx.stroke();
+      } else if (isScaredTracking) {
+        // Panicked bug-eyed terror staring at trap in player's hand with trembling pinprick pupils!
+        const eyeWorldX = state.headX + ex * charScale;
+        const eyeWorldY = state.headY + (ey - skullLift) * charScale;
+        const dx = state.eyeTargetX! - eyeWorldX;
+        const dy = state.eyeTargetY! - eyeWorldY;
+        const dist = Math.hypot(dx, dy);
+        const inv = dist > 1 ? 1 / dist : 0;
+        const reach = clamp(dist / (180 * charScale), 0, 1);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 19.5, 18.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const pX = dx * inv * 6.8 * reach + Math.sin(state.time * 74 + side * 1.9) * 1.6;
+        const pY = dy * inv * 5.6 * reach + Math.cos(state.time * 68 + side) * 1.5;
+
+        // Trembling shock iris ring + tiny pinprick pupil
+        ctx.strokeStyle = 'rgba(77, 171, 247, 0.58)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(pX, pY, 5.4, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.arc(pX, pY, 2.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(pX + 0.9, pY - 0.9, 1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // High panicked worried eyebrows
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(side * -18, -22);
+        ctx.lineTo(side * 19, -12);
+        ctx.stroke();
+      } else if (isEagerTracking) {
+        // Real-time food-tracking eager wide eyes with starry appetite highlights!
+        const eyeWorldX = state.headX + ex * charScale;
+        const eyeWorldY = state.headY + (ey - skullLift) * charScale;
+        const dx = state.eyeTargetX! - eyeWorldX;
+        const dy = state.eyeTargetY! - eyeWorldY;
+        const dist = Math.hypot(dx, dy);
+        const inv = dist > 1 ? 1 / dist : 0;
+        const reach = clamp(dist / (170 * charScale), 0, 1);
+
+        ctx.fillStyle = '#fffdf9';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 18.5, 16.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const lookX = dx * inv * 7.2 * reach;
+        const lookY = 1 + dy * inv * 5.4 * reach;
+        const pupilR = 8.8 + Math.sin(state.time * 10) * 0.4;
+
+        ctx.fillStyle = '#241a18';
+        ctx.beginPath();
+        ctx.arc(lookX, lookY, pupilR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Twin glossy shine dots + twinkling 4-point starry appetite highlight!
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(lookX + 3.2, lookY + 2.8, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        this.drawFourPointStar(
+          ctx,
+          lookX - 2.6,
+          lookY - 2.8,
+          4.8 + Math.sin(state.time * 12) * 1.1,
+          '#fff9db'
+        );
+
+        // Lifted excited upper eyelid
+        ctx.fillStyle = '#a87d76';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, -7, 18.5, 6.8, side * 0.08, Math.PI, Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       } else {
-        // Default chill hooded eyes (`idle`, `mouth_open`, `fake_closed`)
+        // Default chill hooded eyes (`idle`, `mouth_open`, `fake_closed`) + subtle rubber-pull glance
+        const stretchX = state.snoutStretchX ?? 0;
+        const stretchY = state.snoutStretchY ?? 0;
         const eyeH = mood === 'mouth_open' ? 16 : mood === 'fake_closed' ? 10 : 13;
         ctx.fillStyle = '#fffdf8';
         ctx.strokeStyle = INK;
@@ -2145,8 +3370,8 @@ export class HippoRenderer {
         ctx.fill();
         ctx.stroke();
 
-        const lookX = mood === 'fake_closed' ? 6 : 0;
-        const lookY = mood === 'mouth_open' ? 1 : 2;
+        const lookX = (mood === 'fake_closed' ? 6 : 0) + clamp(stretchX * 0.07, -4.5, 4.5);
+        const lookY = (mood === 'mouth_open' ? 1 : 2) + clamp(stretchY * 0.06, -3.5, 4);
         ctx.fillStyle = '#241a18';
         ctx.beginPath();
         ctx.arc(lookX, lookY, mood === 'mouth_open' ? 8.2 : 6.8, 0, Math.PI * 2);
@@ -2522,6 +3747,72 @@ export class HippoRenderer {
         }
         ctx.stroke();
       }
+    }
+
+    // Comic "イヤイヤ!!" curved shake lines & frantic blue sweat drops beside ears when scared of held trap item
+    const isScaredTracking = Boolean(
+      state.isTrackingPointer &&
+        state.isScaredOfPointer &&
+        state.eyeTargetX !== undefined &&
+        state.eyeTargetY !== undefined &&
+        (mood === 'idle' || mood === 'mouth_open')
+    );
+    if (isScaredTracking) {
+      ctx.save();
+      const shakeJx = Math.sin(t * 52) * 3.5;
+
+      // Curved panic shake arcs outside both ears
+      ctx.strokeStyle = '#74c0fc';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      for (const side of [-1, 1]) {
+        for (let ring = 0; ring < 2; ring++) {
+          const rx = side * (174 + ring * 16) + shakeJx * 0.6;
+          const ry = -118;
+          ctx.beginPath();
+          const aMid = side < 0 ? Math.PI : 0;
+          ctx.arc(rx, ry, 18 + ring * 7, aMid - 0.58, aMid + 0.58);
+          ctx.stroke();
+        }
+
+        // Frantic flying blue anime sweat drops shooting outward from temples
+        for (let d = 0; d < 2; d++) {
+          const dropPhase = (t * 3.8 + d * 0.5 + (side < 0 ? 0 : 0.25)) % 1;
+          const dx = side * (154 + dropPhase * 42);
+          const dy = -132 + d * 24 - dropPhase * 22 + dropPhase * dropPhase * 34;
+          ctx.save();
+          ctx.translate(dx, dy);
+          ctx.rotate(side * (0.45 + dropPhase * 0.35));
+          ctx.globalAlpha = 1 - dropPhase * 0.7;
+          ctx.fillStyle = '#4dabf7';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(0, -8);
+          ctx.bezierCurveTo(6, -1, 5.5, 7, 0, 7);
+          ctx.bezierCurveTo(-5.5, 7, -6, -1, 0, -8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Comic "イヤイヤ!!" callout beside right ear (clamped safely inside viewport)
+      const labelWorldMaxX = (viewW - 58 * charScale - state.headX) / charScale;
+      const lx = Math.min(188, labelWorldMaxX);
+      ctx.translate(lx + shakeJx, -158 + Math.cos(t * 44) * 2.5);
+      ctx.rotate(0.14);
+      ctx.font = '900 18px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = INK;
+      ctx.strokeText('イヤイヤ!!', 0, 0);
+      ctx.fillStyle = '#a5d8ff';
+      ctx.fillText('イヤイヤ!!', 0, 0);
+      ctx.restore();
     }
   }
 
@@ -2944,6 +4235,101 @@ export class HippoRenderer {
       );
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  private drawChinSlapActionBadge(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    railY: number,
+    charScale: number,
+    state: HippoRenderState
+  ): void {
+    const count = state.stuffedItems?.length ?? 0;
+    if (count < 2) return;
+
+    const multTable: Record<number, number> = {
+      2: 1.5,
+      3: 2.1,
+      4: 3.0,
+    };
+    const mult = multTable[count] ?? Number((1 + (count - 1) * 0.55).toFixed(1));
+    const isCritical = count >= 4;
+    const t = state.time;
+
+    const pulse = 1 + Math.sin(t * (isCritical ? 16 : 11)) * (isCritical ? 0.1 : 0.065);
+    const bounceY = Math.sin(t * 9) * 4 * charScale;
+    const badgeScale = charScale * pulse;
+    const bw = 186;
+    const bh = 36;
+    const halfClampedW = (bw * 0.5 + 8) * charScale;
+    const bx = clamp(
+      state.headX + clamp(state.snoutStretchX ?? 0, -60, 60) * 0.45 * charScale,
+      halfClampedW,
+      Math.max(halfClampedW, width - halfClampedW)
+    );
+    const by = railY + 2 * charScale + bounceY;
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.scale(badgeScale, badgeScale);
+    ctx.rotate(Math.sin(t * 7) * 0.03);
+
+    // Bold drop shadow
+    ctx.fillStyle = 'rgba(20, 14, 18, 0.36)';
+    roundedRectPath(ctx, -bw * 0.5 + 3, -bh * 0.5 + 4, bw, bh, 18);
+    ctx.fill();
+
+    // Vibrant golden-orange (or flashing hot-crimson at 4/4 critical!) comic pill
+    const pillGrad = ctx.createLinearGradient(0, -bh * 0.5, 0, bh * 0.5);
+    if (isCritical) {
+      pillGrad.addColorStop(0, '#ff6b6b');
+      pillGrad.addColorStop(1, '#d62828');
+    } else {
+      pillGrad.addColorStop(0, '#fff3bf');
+      pillGrad.addColorStop(0.45, '#ffd43b');
+      pillGrad.addColorStop(1, '#ff922b');
+    }
+    ctx.fillStyle = pillGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    roundedRectPath(ctx, -bw * 0.5, -bh * 0.5, bw, bh, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp inner top specular streak
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.38, -bh * 0.3);
+    ctx.lineTo(bw * 0.38, -bh * 0.3);
+    ctx.stroke();
+
+    // Tiny upward pointer triangle aiming right at Kaba-taro's bulging chin/cheeks
+    ctx.fillStyle = isCritical ? '#ff6b6b' : '#fff3bf';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-9, -bh * 0.5 + 1);
+    ctx.lineTo(0, -bh * 0.5 - 10);
+    ctx.lineTo(9, -bh * 0.5 + 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Language-independent comic icon + exact GameEngine Mega Gulp multiplier!
+    const label = `👆 GULP! ×${mult.toFixed(1)}`;
+    ctx.font = '900 18px "Hiragino Kaku Gothic ProN", "Yu Gothic", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    ctx.strokeText(label, 0, 1);
+    ctx.fillStyle = isCritical ? '#fff9db' : '#ffffff';
+    ctx.fillText(label, 0, 1);
+
     ctx.restore();
   }
 

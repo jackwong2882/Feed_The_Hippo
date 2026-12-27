@@ -25,6 +25,8 @@ const GUIDE_SEEN_KEY = 'kaba_taro_guide_seen_v2';
 
 type ZookeeperReaction = 'calm' | 'happy' | 'shock' | 'panic';
 
+type ActiveMicroEvent = 'plover_bird' | 'wind_gust' | 'closeup_frenzy';
+
 interface ChromeCopy {
   brandLabel: string;
   stageShort: string;
@@ -51,6 +53,8 @@ interface ChromeCopy {
   pickItemsCollapsed: string;
   memeBottomNote: string;
   helpAria: string;
+  microEvents: Record<ActiveMicroEvent, string>;
+  screenWipePrompt: string;
 }
 
 const CHROME_COPY: Record<Language, ChromeCopy> = {
@@ -80,6 +84,12 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     pickItemsCollapsed: '🧪 揀道具 (12)',
     memeBottomNote: '爆笑！喂河馬大作戰 • Kaba-taro Theater',
     helpAria: '玩法教學',
+    microEvents: {
+      plover_bird: '🦷 小鳥清牙亂入！小心唔好擲中雀仔 (×1.5分)',
+      wind_gust: '🌪️ 怪風吹襲！計準風向神投 (+200)',
+      closeup_frenzy: '🎬 大特寫狂塞時間！塞爆腮幫拍下巴吞！',
+    },
+    screenWipePrompt: '🧽 個芒污糟晒！用手指抹乾淨 (+30)！',
   },
   ja: {
     brandLabel: 'LIVE 河馬TV特番',
@@ -107,6 +117,12 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     pickItemsCollapsed: '🧪 道具を選ぶ (12)',
     memeBottomNote: 'カバ太郎のエサやり劇場 • バラエティ生中継',
     helpAria: '遊び方ガイド',
+    microEvents: {
+      plover_bird: '🦷 小鳥の歯医者乱入！鳥に当てるな (×1.5)',
+      wind_gust: '🌪️ 強風注意！風を読んで投げろ (+200)',
+      closeup_frenzy: '🎬 ドアップ大食いタイム！頬に詰めてアゴを叩け！',
+    },
+    screenWipePrompt: '🧽 画面ベチャベチャ！指でこすって拭け (+30)！',
   },
   en: {
     brandLabel: 'LIVE HIPPO TV',
@@ -134,6 +150,12 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     pickItemsCollapsed: '🧪 Pick Item (12)',
     memeBottomNote: 'Feed Kaba-taro • Live Zoo Variety Broadcast',
     helpAria: 'How to Play',
+    microEvents: {
+      plover_bird: "🦷 Bird Dentist! Don't hit the bird (×1.5)",
+      wind_gust: '🌪️ Crazy Wind! Curve your throw (+200)',
+      closeup_frenzy: '🎬 Stuffing Frenzy! Cram cheeks & slap chin!',
+    },
+    screenWipePrompt: '🧽 Dirty Screen! Rub with finger to wipe (+30)!',
   },
 };
 
@@ -406,6 +428,9 @@ export class HudController {
   private lastMuted: boolean | null = null;
   private lastFever = false;
   private lastFeverSec = -1;
+  private lastActiveEvent: ActiveMicroEvent | 'none' = 'none';
+  private lastEventSec = -1;
+  private lastHasScreenMess: boolean | null = null;
   private lastTailHazard = false;
   private lastUmbrella = false;
   private lastUnlockedKey = '';
@@ -439,6 +464,10 @@ export class HudController {
   private stageOverlay!: HTMLElement;
   private feverBanner!: HTMLElement;
   private feverText!: HTMLElement;
+  private microEventBanner!: HTMLElement;
+  private microEventTitleEl!: HTMLElement;
+  private microEventTimerEl!: HTMLElement;
+  private screenWipePill!: HTMLElement;
   private wipeBox!: HTMLElement;
   private wipeBadge!: HTMLElement;
   private zookeeperAvatar!: HTMLElement;
@@ -556,9 +585,12 @@ export class HudController {
     this.sandboxToggleBtn.textContent = this.sandboxCollapsed
       ? CHROME_COPY[lang].pickItemsCollapsed
       : CHROME_COPY[lang].hidePalette;
-    this.feverBanner.classList.toggle(
-      'shift-right',
-      this.lastMode === 'sandbox' && !this.sandboxCollapsed
+    const isSandboxOpen = this.lastMode === 'sandbox' && !this.sandboxCollapsed;
+    this.feverBanner.classList.toggle('shift-right', isSandboxOpen);
+    this.microEventBanner.classList.toggle('shift-sandbox', isSandboxOpen);
+    this.microEventBanner.classList.toggle(
+      'shift-sandbox-collapsed',
+      this.lastMode === 'sandbox' && this.sandboxCollapsed
     );
   }
 
@@ -694,6 +726,15 @@ export class HudController {
     this.feverBanner = el('div', 'fever-banner is-hidden');
     this.feverText = el('span', undefined, '🌈 FEVER ×2');
     this.feverBanner.appendChild(this.feverText);
+
+    // Live Micro-Event Flash Banner (.micro-event-banner)
+    this.microEventBanner = el('div', 'micro-event-banner is-hidden');
+    this.microEventTitleEl = el('span', 'micro-event-title');
+    this.microEventTimerEl = el('span', 'micro-event-timer', '0s');
+    this.microEventBanner.append(this.microEventTitleEl, this.microEventTimerEl);
+
+    // 4th-Wall Screen Squeegee Wipe Prompt (.screen-wipe-pill)
+    this.screenWipePill = el('div', 'screen-wipe-pill is-hidden');
 
     // Live TV Zookeeper Wipe (top-right corner)
     this.wipeBox = el('aside', 'tv-wipe is-hidden');
@@ -987,6 +1028,8 @@ export class HudController {
 
     this.stageOverlay.append(
       this.feverBanner,
+      this.microEventBanner,
+      this.screenWipePill,
       this.wipeBox,
       this.sandboxDrawer,
       this.umbrellaBtn,
@@ -1291,14 +1334,15 @@ export class HudController {
 
     // Fever banner & frame glow
     const feverSec = Math.max(0, Math.ceil(snapshot.feverTimeLeft));
+    const showFever = isPlaying && snapshot.isFever;
+    const feverStateChanged = snapshot.isFever !== this.lastFever;
     if (
-      snapshot.isFever !== this.lastFever ||
+      feverStateChanged ||
       feverSec !== this.lastFeverSec ||
       modeChanged ||
       phaseChanged ||
       langChanged
     ) {
-      const showFever = isPlaying && snapshot.isFever;
       this.stageOverlay.classList.toggle('is-fever', showFever);
       this.feverBanner.classList.toggle('is-hidden', !showFever);
       this.feverBanner.classList.toggle(
@@ -1310,6 +1354,66 @@ export class HudController {
       }
       this.lastFever = snapshot.isFever;
       this.lastFeverSec = feverSec;
+    }
+
+    // Live Micro-Event Flash Banner (.micro-event-banner)
+    const rawEvent = snapshot.activeEvent;
+    const activeEvent: ActiveMicroEvent | 'none' =
+      rawEvent === 'plover_bird' || rawEvent === 'wind_gust' || rawEvent === 'closeup_frenzy'
+        ? rawEvent
+        : 'none';
+    const eventSec = Math.max(0, Math.ceil(snapshot.eventTimeLeft ?? 0));
+    const showMicroEvent = isPlaying && activeEvent !== 'none';
+    const eventChanged = activeEvent !== this.lastActiveEvent;
+    if (
+      eventChanged ||
+      eventSec !== this.lastEventSec ||
+      feverStateChanged ||
+      modeChanged ||
+      phaseChanged ||
+      langChanged
+    ) {
+      this.microEventBanner.classList.toggle('is-hidden', !showMicroEvent);
+      this.microEventBanner.classList.toggle('shift-below-fever', showMicroEvent && showFever);
+      this.microEventBanner.classList.toggle(
+        'shift-sandbox',
+        showMicroEvent && isSandbox && !this.sandboxCollapsed
+      );
+      this.microEventBanner.classList.toggle(
+        'shift-sandbox-collapsed',
+        showMicroEvent && isSandbox && this.sandboxCollapsed
+      );
+      if (showMicroEvent) {
+        this.microEventBanner.classList.remove(
+          'event-plover_bird',
+          'event-wind_gust',
+          'event-closeup_frenzy'
+        );
+        this.microEventBanner.classList.add(`event-${activeEvent}`);
+        this.microEventTitleEl.textContent = chrome.microEvents[activeEvent];
+        this.microEventTimerEl.textContent = `${eventSec}s`;
+        if (eventChanged) {
+          this.retriggerAnim(this.microEventBanner, 'pop');
+        }
+      }
+      this.lastActiveEvent = activeEvent;
+      this.lastEventSec = eventSec;
+    }
+
+    // 4th-Wall Screen Squeegee Wipe Prompt (.screen-wipe-pill)
+    const showScreenWipe = isPlaying && snapshot.hasScreenMess === true;
+    if (
+      showScreenWipe !== this.lastHasScreenMess ||
+      eventChanged ||
+      phaseChanged ||
+      langChanged
+    ) {
+      this.screenWipePill.classList.toggle('is-hidden', !showScreenWipe);
+      this.screenWipePill.classList.toggle('shift-below-event', showScreenWipe && showMicroEvent);
+      if (showScreenWipe) {
+        this.screenWipePill.textContent = chrome.screenWipePrompt;
+      }
+      this.lastHasScreenMess = showScreenWipe;
     }
 
     // Live TV Zookeeper Wipe

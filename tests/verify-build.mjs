@@ -59,6 +59,50 @@ const SFX_KEYS = [
   'splat',
   'fever',
   'stage_clear',
+  // v3.0 Direction C slapstick comedy SFX
+  'record_scratch',
+  'crow_caw',
+  'mega_gulp',
+  'spit_gatling',
+  'sneeze',
+  'audience_laugh',
+  'audience_gasp',
+  'squeak_wipe',
+];
+
+const CHAOS_PROP_IDS = [
+  'watermelon_helmet',
+  'head_bump_bandage',
+  'glowing_phone_belly',
+  'soot_snout',
+];
+
+const SCREEN_SPLAT_KINDS = [
+  'seed_crack',
+  'melon_juice',
+  'sneeze_snot',
+  'cabbage_leaf',
+  'mud_blob',
+];
+
+const MICRO_EVENT_KINDS = [
+  'plover_bird',
+  'wind_gust',
+  'closeup_frenzy',
+];
+
+const GAG_VOICE_EVENTS = [
+  'tiny_seed',
+  'diet_bonus',
+  'mega_gulp',
+  'overstuff_spit',
+  'sneeze',
+  'spicy_fire',
+  'sour_pucker',
+  'prank_hit',
+  'tail_alert',
+  'screen_dirty',
+  'screen_clean',
 ];
 
 const REQUIRED_DOM_IDS = [
@@ -162,8 +206,9 @@ await check('2. All 13 HippoMood values exist in HippoRenderer.ts, locales.ts, a
   return `${HIPPO_MOODS.length} moods verified across ${files.length} files`;
 });
 
-// 3. All 12 ItemId values, all 16 SfxKey values, and 'water_splash' in GagEffects.ts
-await check('3. All 12 ItemId values, 16 SfxKey values, and water_splash particle FX verified', () => {
+// 3. All 12 ItemId values, all 24 SfxKey values, SoundEngine gag APIs, and 'water_splash' in GagEffects.ts
+await check('3. All 12 ItemId values, 24 SfxKey values, SoundEngine gag APIs & water_splash FX verified', () => {
+  const types = read('src/types.ts');
   const catalog = read('src/items/ItemCatalog.ts');
   const locales = read('src/i18n/locales.ts');
   const sound = read('src/audio/SoundEngine.ts');
@@ -194,9 +239,28 @@ await check('3. All 12 ItemId values, 16 SfxKey values, and water_splash particl
   }
 
   for (const key of SFX_KEYS) {
+    if (!types.includes(`'${key}'`)) {
+      missing.push(`types.ts missing SfxKey '${key}'`);
+    }
     if (!sound.includes(`'${key}'`)) {
       missing.push(`SoundEngine.ts missing SFX '${key}'`);
     }
+  }
+
+  if (!/public\s+pauseBgmForGag\s*\(/.test(sound)) {
+    missing.push('SoundEngine.ts missing public pauseBgmForGag()');
+  }
+  if (!/public\s+speakGagVoice\s*\(/.test(sound)) {
+    missing.push('SoundEngine.ts missing public speakGagVoice()');
+  }
+  if (!sound.includes('speechSynthesis?.cancel()') && !sound.includes('speechSynthesis.cancel()')) {
+    missing.push('SoundEngine.ts should cancel speechSynthesis in setMuted(true)');
+  }
+  if (!engine.includes('pauseBgmForGag(')) {
+    missing.push('GameEngine.ts does not call pauseBgmForGag()');
+  }
+  if (!engine.includes('speakGagVoice(')) {
+    missing.push('GameEngine.ts does not call speakGagVoice()');
   }
 
   if (!gag.includes("'water_splash'")) {
@@ -207,7 +271,7 @@ await check('3. All 12 ItemId values, 16 SfxKey values, and water_splash particl
   }
 
   assert.equal(missing.length, 0, missing.join('; '));
-  return `${ITEM_IDS.length} items, ${SFX_KEYS.length} SFX keys, ${NEW_UI_TEXT_KEYS.length} new i18n keys & 'water_splash' verified`;
+  return `${ITEM_IDS.length} items, ${SFX_KEYS.length} SFX keys, pauseBgmForGag/speakGagVoice, ${NEW_UI_TEXT_KEYS.length} i18n keys & 'water_splash' verified`;
 });
 
 // 4. Required DOM IDs (including new tutorial IDs), zero duplicate IDs, and zero external CDN links
@@ -461,8 +525,186 @@ await check('6. Mobile-first 100dvh layout, viewport-fit=cover, 540w portrait, u
   return `100dvh + viewport-fit=cover OK, ${openBraces} CSS blocks balanced, 540w/960w uniform render + mobile polish OK (${saveSummary.join(', ')}), umbrella clears trays`;
 });
 
-// 7. End-to-end runtime smoke test of compiled production bundle (portrait + landscape + onboarding + tap vs drag)
-await check('7. Runtime bundle simulation: portrait 540w, guide onboarding, tap hint vs drag throw & zero canvas leaks', async () => {
+// 7. Direction B features across HippoRenderer.ts & GameEngine.ts
+await check('7. Direction B: eye-tracking, cheek-stuffing, 4 ChaosProps, snout stretch & toy hitboxes verified', () => {
+  const types = read('src/types.ts');
+  const hippo = read('src/hippo/HippoRenderer.ts');
+  const engine = read('src/engine/GameEngine.ts');
+  const missing = [];
+
+  // Shared types & HippoRenderState optional fields
+  for (const field of [
+    'isTrackingPointer',
+    'isScaredOfPointer',
+    'stuffedItems',
+    'cheekStuffLevel',
+    'snoutStretchX',
+    'snoutStretchY',
+    'nostrilTwitch',
+    'chaosProps',
+  ]) {
+    if (!types.includes(field)) missing.push(`types.ts missing field ${field}`);
+    if (!hippo.includes(field)) missing.push(`HippoRenderer.ts missing ${field}`);
+    if (!engine.includes(field)) missing.push(`GameEngine.ts missing ${field}`);
+  }
+
+  // All 4 ChaosPropId values
+  for (const prop of CHAOS_PROP_IDS) {
+    if (!types.includes(`'${prop}'`)) missing.push(`types.ts missing ChaosPropId '${prop}'`);
+    if (!hippo.includes(`'${prop}'`)) missing.push(`HippoRenderer.ts missing ChaosPropId '${prop}'`);
+    if (!engine.includes(`'${prop}'`)) missing.push(`GameEngine.ts missing ChaosPropId '${prop}'`);
+  }
+
+  // 3 new scaled hitbox helpers + action badge
+  for (const fnName of ['getNostrilHitbox', 'getChinSlapZone', 'getPloverBirdHitbox']) {
+    if (!new RegExp(`\\b${fnName}\\s*\\(`).test(hippo)) {
+      missing.push(`HippoRenderer.ts missing method ${fnName}()`);
+    }
+    if (!engine.includes(`${fnName}(`)) {
+      missing.push(`GameEngine.ts does not call ${fnName}()`);
+    }
+  }
+  if (!hippo.includes('drawChinSlapActionBadge(')) {
+    missing.push('HippoRenderer.ts missing drawChinSlapActionBadge()');
+  }
+
+  assert.equal(missing.length, 0, missing.join('; '));
+  return `eye-tracking, cheek-stuffing, ${CHAOS_PROP_IDS.length} ChaosProps, snout stretch, nostril twitch & 3 hitboxes verified`;
+});
+
+// 8. Direction C features across GagEffects.ts, GameEngine.ts, HudController.ts, styles.css & locales.ts
+await check('8. Direction C: 5 screen splatters, wipe/wind APIs, 3 micro-events, banners & getGagVoiceLine verified', () => {
+  const types = read('src/types.ts');
+  const gag = read('src/effects/GagEffects.ts');
+  const engine = read('src/engine/GameEngine.ts');
+  const hippo = read('src/hippo/HippoRenderer.ts');
+  const hud = read('src/ui/HudController.ts');
+  const css = read('src/ui/styles.css');
+  const locales = read('src/i18n/locales.ts');
+  const missing = [];
+
+  for (const splat of SCREEN_SPLAT_KINDS) {
+    if (!types.includes(`'${splat}'`)) missing.push(`types.ts missing ScreenSplatKind '${splat}'`);
+    if (!gag.includes(`'${splat}'`)) missing.push(`GagEffects.ts missing ScreenSplatKind '${splat}'`);
+    if (!engine.includes(`'${splat}'`)) missing.push(`GameEngine.ts does not trigger '${splat}'`);
+  }
+
+  for (const fnName of ['addScreenSplatter', 'wipeScreenAt', 'hasScreenMess', 'setWindEffect']) {
+    if (!new RegExp(`public\\s+${fnName}\\s*\\(`).test(gag)) {
+      missing.push(`GagEffects.ts missing public ${fnName}()`);
+    }
+    if (!engine.includes(`${fnName}(`)) {
+      missing.push(`GameEngine.ts does not call ${fnName}()`);
+    }
+  }
+
+  for (const ev of MICRO_EVENT_KINDS) {
+    if (!types.includes(`'${ev}'`)) missing.push(`types.ts missing MicroEventKind '${ev}'`);
+    if (!engine.includes(`'${ev}'`)) missing.push(`GameEngine.ts missing MicroEventKind '${ev}'`);
+    if (!hud.includes(ev)) missing.push(`HudController.ts missing MicroEventKind '${ev}'`);
+    if (!hippo.includes(`'${ev}'`)) missing.push(`HippoRenderer.ts missing MicroEventKind '${ev}'`);
+  }
+
+  for (const cls of ['micro-event-banner', 'screen-wipe-pill']) {
+    if (!hud.includes(cls)) missing.push(`HudController.ts missing .${cls}`);
+    if (!css.includes(`.${cls}`)) missing.push(`styles.css missing .${cls}`);
+  }
+
+  if (!/export\s+function\s+getGagVoiceLine\s*\(/.test(locales)) {
+    missing.push('locales.ts missing exported getGagVoiceLine()');
+  }
+  if (!engine.includes('getGagVoiceLine(')) {
+    missing.push('GameEngine.ts does not call getGagVoiceLine()');
+  }
+  for (const voiceEv of GAG_VOICE_EVENTS) {
+    const occ = (locales.match(new RegExp(`\\b${voiceEv}\\s*:`, 'g')) || []).length;
+    if (occ < 3) {
+      missing.push(`locales.ts missing voice line '${voiceEv}' across zh/ja/en (found ${occ})`);
+    }
+  }
+
+  assert.equal(missing.length, 0, missing.join('; '));
+  return `${SCREEN_SPLAT_KINDS.length} splatters, wipe/wind APIs, ${MICRO_EVENT_KINDS.length} micro-events, banners & ${GAG_VOICE_EVENTS.length} trilingual voice lines verified`;
+});
+
+// 9. Mobile Anti-Double-Tap-Zoom & Pinch-Zoom Lockdown verification
+await check('9. Mobile anti-double-tap-zoom CSS rules, main.ts listeners & no global touchend preventDefault', () => {
+  const css = read('src/ui/styles.css');
+  const mainTs = read('src/main.ts');
+  const missing = [];
+
+  // CSS: touch-action: none on html, body and stage/overlays
+  const htmlBodyBlock = css.match(/html,\s*body\s*\{([^}]*)\}/);
+  if (!htmlBodyBlock || !/touch-action\s*:\s*none\b/.test(htmlBodyBlock[1])) {
+    missing.push('styles.css html, body must set touch-action: none');
+  }
+  for (const sel of ['#app', '#game-canvas', '#ui-root', '.canvas-stage-overlay']) {
+    const escaped = sel.replace('.', '\\.');
+    const matched = [...css.matchAll(new RegExp(`(?:^|[},\\s])${escaped}[^{]*\\{([^}]*)\\}`, 'gm'))]
+      .some((m) => /touch-action\s*:\s*none\b/.test(m[1]));
+    if (!matched) missing.push(`styles.css ${sel} must set touch-action: none`);
+  }
+
+  // CSS: touch-action: manipulation on buttons
+  const buttonManipulation = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].some(
+    (m) =>
+      /\bbutton\b/.test(m[1]) &&
+      /\.comic-btn\b/.test(m[1]) &&
+      /\.umbrella-btn\b/.test(m[1]) &&
+      /touch-action\s*:\s*manipulation\b/.test(m[2])
+  );
+  if (!buttonManipulation) {
+    missing.push('styles.css buttons (.comic-btn, .umbrella-btn, button) must set touch-action: manipulation');
+  }
+
+  // CSS: touch-action: pan-y on scrollable modal lists
+  for (const sel of ['.encyclopedia-grid', '.sandbox-drawer', '#how-to-play-modal .guide-grid']) {
+    const matched = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].some(
+      (m) => m[1].includes(sel) && /touch-action\s*:\s*pan-y\b/.test(m[2])
+    );
+    if (!matched) missing.push(`styles.css ${sel} must set touch-action: pan-y`);
+  }
+
+  // JS: main.ts anti-zoom listeners
+  if (!mainTs.includes("'dblclick'") || !/dblclick[\s\S]{0,80}preventDefault\s*\(/.test(mainTs)) {
+    missing.push('src/main.ts missing dblclick preventDefault listener');
+  }
+  if (!mainTs.includes("'gesturestart'") || !mainTs.includes('preventGestureZoom')) {
+    missing.push('src/main.ts missing gesturestart zoom prevention listener');
+  }
+  if (!mainTs.includes("'gesturechange'") || !mainTs.includes("'gestureend'")) {
+    missing.push('src/main.ts missing gesturechange/gestureend zoom prevention listeners');
+  }
+  if (!/'touchmove'[\s\S]{0,120}touches\.length\s*>\s*1[\s\S]{0,80}preventDefault\s*\(/.test(mainTs)) {
+    missing.push('src/main.ts missing multi-touch touchmove preventDefault guard');
+  }
+  if (!/'wheel'[\s\S]{0,120}ctrlKey[\s\S]{0,80}preventDefault\s*\(/.test(mainTs)) {
+    missing.push('src/main.ts missing ctrlKey wheel zoom guard');
+  }
+
+  // Verify NO global touchend preventDefault anywhere in src/ or index.html
+  const srcFiles = [
+    'index.html',
+    'src/main.ts',
+    'src/engine/GameEngine.ts',
+    'src/ui/HudController.ts',
+    'src/effects/GagEffects.ts',
+    'src/hippo/HippoRenderer.ts',
+    'src/audio/SoundEngine.ts',
+  ];
+  for (const rel of srcFiles) {
+    const content = read(rel);
+    if (/['"]touchend['"]/.test(content) && /preventDefault/.test(content)) {
+      missing.push(`${rel} contains touchend listener with preventDefault (breaks fast button clicks!)`);
+    }
+  }
+
+  assert.equal(missing.length, 0, missing.join('; '));
+  return 'CSS touch-action (none/manipulation/pan-y) + main.ts dblclick/gesture/multi-touch guards OK, 0 global touchend preventDefault';
+});
+
+// 10. End-to-end runtime smoke test of compiled production bundle (portrait + landscape + onboarding + tap vs drag + anti-zoom)
+await check('10. Runtime bundle simulation: portrait 540w, anti-zoom guards, guide onboarding, tap vs drag & zero canvas leaks', async () => {
   let saveDepth = 0;
   const fillTexts = [];
   const noop = () => {};
@@ -691,6 +933,7 @@ await check('7. Runtime bundle simulation: portrait 540w, guide onboarding, tap 
     winListeners.get(type).push(fn);
   };
   globalThis.removeEventListener = noop;
+  const docListeners = new Map();
   globalThis.document = {
     readyState: 'complete',
     body: bodyEl,
@@ -698,7 +941,10 @@ await check('7. Runtime bundle simulation: portrait 540w, guide onboarding, tap 
     createElement: (tag) => (tag === 'canvas' ? new HTMLCanvasElement() : new MockElement(tag)),
     getElementById: (id) => findAll(bodyEl, (el) => el.id === id)[0] ?? null,
     querySelectorAll: () => [],
-    addEventListener: noop,
+    addEventListener: (type, fn, opts) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push({ fn, opts });
+    },
   };
 
   const assetsDir = path.join(ROOT, 'dist', 'assets');
@@ -706,6 +952,42 @@ await check('7. Runtime bundle simulation: portrait 540w, guide onboarding, tap 
   await import(pathToFileURL(path.join(assetsDir, jsFile)).href);
   flushFrame(1000);
   assert.equal(saveDepth, 0, `Title frame leaked ctx.save() depth=${saveDepth}`);
+
+  // Verify runtime mobile anti-zoom guards registered by src/main.ts
+  assert.equal((docListeners.get('touchend') || []).length, 0, 'No global touchend listener should be registered');
+  for (const evtName of ['dblclick', 'gesturestart', 'gesturechange', 'gestureend']) {
+    const entries = docListeners.get(evtName) || [];
+    assert.ok(entries.length >= 1, `Expected document listener for ${evtName}`);
+    let prevented = false;
+    for (const { fn, opts } of entries) {
+      assert.equal(opts?.passive, false, `${evtName} listener must set { passive: false }`);
+      fn({ type: evtName, preventDefault: () => { prevented = true; } });
+    }
+    assert.ok(prevented, `${evtName} listener must call preventDefault()`);
+  }
+  const touchMoveEntries = docListeners.get('touchmove') || [];
+  assert.ok(touchMoveEntries.length >= 1, 'Expected document listener for touchmove');
+  let singleTouchPrevented = false;
+  let multiTouchPrevented = false;
+  for (const { fn, opts } of touchMoveEntries) {
+    assert.equal(opts?.passive, false, 'touchmove listener must set { passive: false }');
+    fn({ type: 'touchmove', touches: [{ id: 1 }], preventDefault: () => { singleTouchPrevented = true; } });
+    fn({ type: 'touchmove', touches: [{ id: 1 }, { id: 2 }], preventDefault: () => { multiTouchPrevented = true; } });
+  }
+  assert.equal(singleTouchPrevented, false, 'Single-touch touchmove must not be prevented globally');
+  assert.equal(multiTouchPrevented, true, 'Multi-touch touchmove must call preventDefault()');
+
+  const wheelEntries = docListeners.get('wheel') || [];
+  assert.ok(wheelEntries.length >= 1, 'Expected document listener for wheel');
+  let plainWheelPrevented = false;
+  let ctrlWheelPrevented = false;
+  for (const { fn, opts } of wheelEntries) {
+    assert.equal(opts?.passive, false, 'wheel listener must set { passive: false }');
+    fn({ type: 'wheel', ctrlKey: false, preventDefault: () => { plainWheelPrevented = true; } });
+    fn({ type: 'wheel', ctrlKey: true, preventDefault: () => { ctrlWheelPrevented = true; } });
+  }
+  assert.equal(plainWheelPrevented, false, 'Plain wheel must not be prevented');
+  assert.equal(ctrlWheelPrevented, true, 'ctrlKey wheel must call preventDefault()');
 
   // Mobile portrait logical width must be 540 (canvas.width = 540 * dpr(2) = 1080)
   const portraitLogicalW = canvasEl.width / 2;

@@ -1,6 +1,7 @@
-import type { SfxKey } from '../types';
+import type { Language, SfxKey } from '../types';
 
 type BgmMode = 'zoo' | 'fever';
+type GagVoiceStyle = 'tsukkomi' | 'hype' | 'deadpan' | 'panic';
 
 interface MelodyStep {
   lead?: number;
@@ -128,9 +129,21 @@ export class SoundEngine {
   private bgmTimerId: number | null = null;
   private bgmStep = 0;
   private bgmNextNoteTime = 0;
+  private bgmPausedUntil = 0;
+  private bgmPauseTimeoutId: number | null = null;
+
+  private lastSpeechTimeMs = 0;
+  private lastBarkTimeMs = 0;
 
   public unlock(): void {
     const ctx = this.ensureContext();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis?.getVoices?.();
+      } catch {
+        // Ignore TTS voice prewarm errors.
+      }
+    }
     if (!ctx) return;
     try {
       if (ctx.state === 'suspended') {
@@ -146,6 +159,13 @@ export class SoundEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted && typeof window !== 'undefined') {
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        // Ignore Web Speech cancellation errors.
+      }
+    }
     if (!this.ctx || !this.masterGain) return;
     try {
       const now = this.ctx.currentTime;
@@ -218,6 +238,30 @@ export class SoundEngine {
         case 'stage_clear':
           this.sfxStageClear(ctx, this.sfxGain, now);
           break;
+        case 'record_scratch':
+          this.sfxRecordScratch(ctx, this.sfxGain, now);
+          break;
+        case 'crow_caw':
+          this.sfxCrowCaw(ctx, this.sfxGain, now);
+          break;
+        case 'mega_gulp':
+          this.sfxMegaGulp(ctx, this.sfxGain, now);
+          break;
+        case 'spit_gatling':
+          this.sfxSpitGatling(ctx, this.sfxGain, now);
+          break;
+        case 'sneeze':
+          this.sfxSneeze(ctx, this.sfxGain, now);
+          break;
+        case 'audience_laugh':
+          this.sfxAudienceLaugh(ctx, this.sfxGain, now);
+          break;
+        case 'audience_gasp':
+          this.sfxAudienceGasp(ctx, this.sfxGain, now);
+          break;
+        case 'squeak_wipe':
+          this.sfxSqueakWipe(ctx, this.sfxGain, now);
+          break;
       }
     } catch {
       // Never allow audio failures to break gameplay.
@@ -244,6 +288,8 @@ export class SoundEngine {
 
   public stopBgm(): void {
     this.bgmMode = null;
+    this.bgmPausedUntil = 0;
+    this.clearBgmPauseTimer();
     if (this.bgmTimerId !== null && typeof window !== 'undefined') {
       window.clearInterval(this.bgmTimerId);
       this.bgmTimerId = null;
@@ -265,6 +311,331 @@ export class SoundEngine {
         // Ignore safely.
       }
       this.bgmBus = null;
+    }
+  }
+
+  public pauseBgmForGag(silenceSec: number, withRecordScratch = false): void {
+    if (!this.bgmMode) return;
+    if (withRecordScratch) {
+      this.playSfx('record_scratch');
+    }
+    const dur = Math.max(0, silenceSec);
+    if (dur <= 0) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx || !this.bgmBus) return;
+
+    try {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      const now = ctx.currentTime;
+      const resumeAt = Math.max(this.bgmPausedUntil, now + dur);
+      this.bgmPausedUntil = resumeAt;
+      const waitSec = Math.max(0.025, resumeAt - now);
+
+      const bus = this.bgmBus;
+      const targetGain = this.bgmMode === 'fever' ? 0.24 : 0.19;
+      const restoreStart = Math.max(now + 0.021, resumeAt);
+
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now);
+      bus.gain.linearRampToValueAtTime(0.0001, now + 0.02);
+      bus.gain.setValueAtTime(0.0001, restoreStart);
+      bus.gain.linearRampToValueAtTime(targetGain, restoreStart + 0.08);
+
+      this.clearBgmPauseTimer();
+      if (typeof window !== 'undefined') {
+        this.bgmPauseTimeoutId = window.setTimeout(() => {
+          this.bgmPauseTimeoutId = null;
+          if (this.ctx && this.ctx.currentTime < this.bgmPausedUntil - 0.02) {
+            return;
+          }
+          this.bgmPausedUntil = 0;
+          if (!this.ctx || !this.bgmBus || this.bgmBus !== bus || !this.bgmMode) return;
+          try {
+            const tNow = this.ctx.currentTime;
+            const restoreGain = this.bgmMode === 'fever' ? 0.24 : 0.19;
+            this.bgmBus.gain.cancelScheduledValues(tNow);
+            this.bgmBus.gain.setValueAtTime(Math.max(0.0001, this.bgmBus.gain.value), tNow);
+            this.bgmBus.gain.linearRampToValueAtTime(restoreGain, tNow + 0.08);
+          } catch {
+            // Ignore Web Audio state errors.
+          }
+        }, Math.ceil(waitSec * 1000));
+      }
+    } catch {
+      // Never allow audio failures to break gameplay.
+    }
+  }
+
+  public speakGagVoice(
+    lang: Language,
+    phrase: string,
+    style: GagVoiceStyle = 'tsukkomi'
+  ): void {
+    if (this.muted) return;
+    const cleanPhrase = phrase.trim();
+    if (!cleanPhrase) return;
+
+    const nowMs = Date.now();
+
+    // Layer A: Guaranteed zero-asset formant-filtered cartoon voice bark
+    if (style === 'tsukkomi' || nowMs - this.lastBarkTimeMs >= 160) {
+      this.lastBarkTimeMs = nowMs;
+      const ctx = this.ensureContext();
+      if (ctx && this.sfxGain) {
+        try {
+          if (ctx.state === 'suspended') {
+            void ctx.resume().catch(() => {});
+          }
+          this.playFormantVoiceBark(ctx, this.sfxGain, ctx.currentTime + 0.004, lang, cleanPhrase, style);
+        } catch {
+          // Ignore Web Audio synthesis errors.
+        }
+      }
+    }
+
+    // Layer B: Browser window.speechSynthesis comedy announcer / tsukkomi
+    try {
+      if (
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        Boolean(window.speechSynthesis) &&
+        typeof SpeechSynthesisUtterance !== 'undefined'
+      ) {
+        const synth = window.speechSynthesis;
+        if (style !== 'tsukkomi' && nowMs - this.lastSpeechTimeMs < 450) {
+          return;
+        }
+        synth.cancel();
+        this.lastSpeechTimeMs = nowMs;
+
+        const utter = new SpeechSynthesisUtterance(cleanPhrase);
+        utter.lang = lang === 'zh' ? 'zh-HK' : lang === 'ja' ? 'ja-JP' : 'en-US';
+
+        const voices = synth.getVoices?.() ?? [];
+        if (voices.length > 0) {
+          const matchedVoice = this.pickVoice(voices, lang);
+          if (matchedVoice) {
+            utter.voice = matchedVoice;
+          }
+        }
+
+        switch (style) {
+          case 'tsukkomi':
+            utter.rate = 1.28;
+            utter.pitch = 1.35;
+            utter.volume = 0.95;
+            break;
+          case 'hype':
+            utter.rate = 1.22;
+            utter.pitch = 1.45;
+            utter.volume = 0.95;
+            break;
+          case 'deadpan':
+            utter.rate = 0.88;
+            utter.pitch = 0.65;
+            utter.volume = 0.9;
+            break;
+          case 'panic':
+            utter.rate = 1.38;
+            utter.pitch = 1.55;
+            utter.volume = 0.95;
+            break;
+        }
+
+        synth.speak(utter);
+      }
+    } catch {
+      // Never allow TTS failures in headless or restricted browsers to break gameplay.
+    }
+  }
+
+  private clearBgmPauseTimer(): void {
+    if (this.bgmPauseTimeoutId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.bgmPauseTimeoutId);
+      this.bgmPauseTimeoutId = null;
+    }
+  }
+
+  private pickVoice(voices: SpeechSynthesisVoice[], lang: Language): SpeechSynthesisVoice | null {
+    const norm = (tag: string): string => tag.toLowerCase().replace(/_/g, '-');
+    if (lang === 'zh') {
+      return (
+        voices.find((v) => norm(v.lang).startsWith('zh-hk') || norm(v.lang).startsWith('yue')) ??
+        voices.find((v) => norm(v.lang).startsWith('zh-tw')) ??
+        voices.find((v) => norm(v.lang).startsWith('zh')) ??
+        null
+      );
+    }
+    if (lang === 'ja') {
+      return (
+        voices.find((v) => norm(v.lang).startsWith('ja-jp')) ??
+        voices.find((v) => norm(v.lang).startsWith('ja')) ??
+        null
+      );
+    }
+    return (
+      voices.find((v) => norm(v.lang).startsWith('en-us')) ??
+      voices.find((v) => norm(v.lang).startsWith('en')) ??
+      null
+    );
+  }
+
+  private playFormantVoiceBark(
+    ctx: AudioContext,
+    dest: AudioNode,
+    t: number,
+    lang: Language,
+    phrase: string,
+    style: GagVoiceStyle
+  ): void {
+    // Subtle character inflection by language + phrase hash so lines feel alive
+    const langMul = lang === 'ja' ? 1.04 : lang === 'zh' ? 1.0 : 0.96;
+    const jitter = (1 + ((phrase.length % 5) - 2) * 0.025) * langMul;
+
+    switch (style) {
+      case 'tsukkomi': {
+        // Sharp 3-syllable nasal manzai bark ("オイコラッ!" / "なんでやねん!")
+        this.playFormantSyllable(ctx, dest, t, 0.068, 255 * jitter, 345 * jitter, 780, 1960, 0.24);
+        this.playFormantSyllable(ctx, dest, t + 0.076, 0.062, 365 * jitter, 310 * jitter, 580, 2280, 0.22);
+        this.playFormantSyllable(ctx, dest, t + 0.148, 0.105, 455 * jitter, 255 * jitter, 880, 1820, 0.26);
+        this.playNoiseBurst(ctx, dest, t + 0.146, 0.024, 2400, 'bandpass', 0.11, 3.2);
+        break;
+      }
+      case 'hype': {
+        // Excited 3-syllable rising variety announcer cheer ("キタァー!!" / "イェーイ!!")
+        this.playFormantSyllable(ctx, dest, t, 0.072, 280 * jitter, 355 * jitter, 650, 2120, 0.21);
+        this.playFormantSyllable(ctx, dest, t + 0.082, 0.078, 365 * jitter, 455 * jitter, 840, 1780, 0.23);
+        this.playFormantSyllable(
+          ctx,
+          dest,
+          t + 0.17,
+          0.155,
+          450 * jitter,
+          625 * jitter,
+          920,
+          2080,
+          0.25,
+          14,
+          22
+        );
+        break;
+      }
+      case 'deadpan': {
+        // Flat, low 2-syllable unimpressed mumble ("…はぁ…" / "…マジか…")
+        this.playFormantSyllable(ctx, dest, t, 0.125, 132 * jitter, 122 * jitter, 460, 1020, 0.21);
+        this.playFormantSyllable(ctx, dest, t + 0.145, 0.175, 120 * jitter, 96 * jitter, 420, 910, 0.19);
+        break;
+      }
+      case 'panic': {
+        // Wobbly 3-syllable high falsetto panic ("ひぃぃぃ?!" / "ヤバい?!")
+        this.playFormantSyllable(
+          ctx,
+          dest,
+          t,
+          0.072,
+          485 * jitter,
+          635 * jitter,
+          500,
+          2440,
+          0.21,
+          28,
+          42
+        );
+        this.playFormantSyllable(
+          ctx,
+          dest,
+          t + 0.082,
+          0.076,
+          620 * jitter,
+          510 * jitter,
+          540,
+          2320,
+          0.21,
+          30,
+          50
+        );
+        this.playFormantSyllable(
+          ctx,
+          dest,
+          t + 0.168,
+          0.145,
+          530 * jitter,
+          790 * jitter,
+          620,
+          2560,
+          0.23,
+          32,
+          62
+        );
+        break;
+      }
+    }
+  }
+
+  private playFormantSyllable(
+    ctx: AudioContext,
+    dest: AudioNode,
+    t: number,
+    duration: number,
+    startFreq: number,
+    endFreq: number,
+    f1: number,
+    f2: number,
+    peakGain: number,
+    vibratoHz = 0,
+    vibratoDepth = 0
+  ): void {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(Math.max(30, startFreq), t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t + duration);
+
+    let lfo: OscillatorNode | null = null;
+    if (vibratoHz > 0 && vibratoDepth > 0) {
+      lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(vibratoHz, t);
+      lfoGain.gain.setValueAtTime(vibratoDepth, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+    }
+
+    const formant1 = ctx.createBiquadFilter();
+    formant1.type = 'bandpass';
+    formant1.frequency.setValueAtTime(f1, t);
+    formant1.Q.value = 4.6;
+
+    const formant2 = ctx.createBiquadFilter();
+    formant2.type = 'bandpass';
+    formant2.frequency.setValueAtTime(f2, t);
+    formant2.Q.value = 5.8;
+
+    const f2Trim = ctx.createGain();
+    f2Trim.gain.value = 0.72;
+
+    const env = ctx.createGain();
+    const attack = Math.min(0.012, duration * 0.25);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(peakGain, t + attack);
+    env.gain.setValueAtTime(peakGain * 0.86, t + duration * 0.68);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(duration, attack + 0.01));
+
+    osc.connect(formant1);
+    osc.connect(formant2);
+    formant1.connect(env);
+    formant2.connect(f2Trim);
+    f2Trim.connect(env);
+    env.connect(dest);
+
+    osc.start(t);
+    osc.stop(t + duration + 0.025);
+    if (lfo) {
+      lfo.start(t);
+      lfo.stop(t + duration + 0.025);
     }
   }
 
@@ -292,7 +663,7 @@ export class SoundEngine {
       this.ctx = ctx;
       this.masterGain = master;
       this.sfxGain = sfx;
-      this.noiseBuffer = this.createNoiseBuffer(ctx, 1.5);
+      this.noiseBuffer = this.createNoiseBuffer(ctx, 2.2);
       return ctx;
     } catch {
       return null;
@@ -352,7 +723,7 @@ export class SoundEngine {
     t: number,
     stepDur: number
   ): void {
-    if (this.muted) return;
+    if (this.muted || t < this.bgmPausedUntil) return;
 
     if (step.lead) {
       if (mode === 'zoo') {
@@ -789,5 +1160,511 @@ export class SoundEngine {
     }
     this.playTone(ctx, dest, 'triangle', 1046.5, t + 0.67, 0.72, 0.22, 0.006);
     this.playTone(ctx, dest, 'sine', 1567.98, t + 0.67, 0.75, 0.14, 0.006);
+  }
+
+  // ---- 8 New Variety-Show Slapstick & Audience SFX ----
+
+  private sfxRecordScratch(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Authentic DJ vinyl turntable brake/scratch (キュルルルッ!)
+    // 1. Rapid FM-modulated bandpass vinyl friction noise
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 5.2;
+      filter.frequency.setValueAtTime(1650, t);
+      filter.frequency.exponentialRampToValueAtTime(3400, t + 0.09);
+      filter.frequency.exponentialRampToValueAtTime(1250, t + 0.16);
+      filter.frequency.exponentialRampToValueAtTime(2950, t + 0.23);
+      filter.frequency.exponentialRampToValueAtTime(280, t + 0.37);
+
+      const fmLfo = ctx.createOscillator();
+      const fmGain = ctx.createGain();
+      fmLfo.type = 'sine';
+      fmLfo.frequency.setValueAtTime(34, t);
+      fmLfo.frequency.exponentialRampToValueAtTime(14, t + 0.37);
+      fmGain.gain.setValueAtTime(820, t);
+      fmGain.gain.exponentialRampToValueAtTime(90, t + 0.37);
+      fmLfo.connect(fmGain);
+      fmGain.connect(filter.frequency);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, t);
+      nGain.gain.linearRampToValueAtTime(0.46, t + 0.012);
+      nGain.gain.setValueAtTime(0.42, t + 0.23);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+
+      src.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(dest);
+
+      src.start(t, 0.05, 0.41);
+      fmLfo.start(t);
+      fmLfo.stop(t + 0.41);
+    }
+
+    // 2. Scrubbing + dramatic motor-brake pitch-dropping sawtooth
+    const osc = ctx.createOscillator();
+    const fmOsc = ctx.createOscillator();
+    const fmOscGain = ctx.createGain();
+    const bodyFilter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(420, t);
+    osc.frequency.exponentialRampToValueAtTime(1480, t + 0.075);
+    osc.frequency.exponentialRampToValueAtTime(590, t + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(1620, t + 0.21);
+    osc.frequency.exponentialRampToValueAtTime(54, t + 0.38);
+
+    fmOsc.type = 'triangle';
+    fmOsc.frequency.setValueAtTime(38, t);
+    fmOsc.frequency.exponentialRampToValueAtTime(12, t + 0.36);
+    fmOscGain.gain.setValueAtTime(210, t);
+    fmOscGain.gain.exponentialRampToValueAtTime(18, t + 0.36);
+    fmOsc.connect(fmOscGain);
+    fmOscGain.connect(osc.frequency);
+
+    bodyFilter.type = 'bandpass';
+    bodyFilter.Q.value = 2.8;
+    bodyFilter.frequency.setValueAtTime(1400, t);
+    bodyFilter.frequency.exponentialRampToValueAtTime(2800, t + 0.2);
+    bodyFilter.frequency.exponentialRampToValueAtTime(240, t + 0.38);
+
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(0.36, t + 0.01);
+    gain.gain.setValueAtTime(0.34, t + 0.22);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.39);
+
+    osc.connect(bodyFilter);
+    bodyFilter.connect(gain);
+    gain.connect(dest);
+
+    osc.start(t);
+    fmOsc.start(t);
+    osc.stop(t + 0.41);
+    fmOsc.stop(t + 0.41);
+  }
+
+  private sfxCrowCaw(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Lonely Japanese anime awkward-silence crow (カァー… カァー…)
+    // Two nasal formant-filtered sawtooth bursts (~520Hz -> 390Hz) spaced 0.38s apart
+    const caws: Array<[number, number, number, number]> = [
+      [0, 0.31, 1.0, 0.34],
+      [0.38, 0.35, 0.95, 0.27],
+    ];
+
+    for (const [offset, dur, pitchMul, peak] of caws) {
+      const ct = t + offset;
+      const oscA = ctx.createOscillator();
+      const oscB = ctx.createOscillator();
+      const raspLfo = ctx.createOscillator();
+      const raspGain = ctx.createGain();
+
+      oscA.type = 'sawtooth';
+      oscB.type = 'sawtooth';
+
+      // Quick attack inflection into 520Hz -> mournful droop down to 390Hz
+      oscA.frequency.setValueAtTime(495 * pitchMul, ct);
+      oscA.frequency.exponentialRampToValueAtTime(525 * pitchMul, ct + 0.032);
+      oscA.frequency.exponentialRampToValueAtTime(388 * pitchMul, ct + dur);
+
+      oscB.frequency.setValueAtTime(502 * pitchMul, ct);
+      oscB.frequency.exponentialRampToValueAtTime(533 * pitchMul, ct + 0.032);
+      oscB.frequency.exponentialRampToValueAtTime(394 * pitchMul, ct + dur);
+
+      // Gravelly corvid throat flutter
+      raspLfo.type = 'sine';
+      raspLfo.frequency.setValueAtTime(42, ct);
+      raspGain.gain.setValueAtTime(22, ct);
+      raspLfo.connect(raspGain);
+      raspGain.connect(oscA.frequency);
+      raspGain.connect(oscB.frequency);
+
+      // Nasal "KAA" (カァー) dual vowel formants
+      const formant1 = ctx.createBiquadFilter();
+      formant1.type = 'bandpass';
+      formant1.Q.value = 5.4;
+      formant1.frequency.setValueAtTime(1180 * pitchMul, ct);
+      formant1.frequency.exponentialRampToValueAtTime(920 * pitchMul, ct + dur);
+
+      const formant2 = ctx.createBiquadFilter();
+      formant2.type = 'bandpass';
+      formant2.Q.value = 6.8;
+      formant2.frequency.setValueAtTime(2380 * pitchMul, ct);
+      formant2.frequency.exponentialRampToValueAtTime(1820 * pitchMul, ct + dur);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, ct);
+      env.gain.linearRampToValueAtTime(peak, ct + 0.022);
+      env.gain.setValueAtTime(peak * 0.82, ct + dur * 0.62);
+      env.gain.exponentialRampToValueAtTime(0.0001, ct + dur);
+
+      oscA.connect(formant1);
+      oscB.connect(formant1);
+      oscA.connect(formant2);
+      oscB.connect(formant2);
+      formant1.connect(env);
+      formant2.connect(env);
+      env.connect(dest);
+
+      oscA.start(ct);
+      oscB.start(ct);
+      raspLfo.start(ct);
+      oscA.stop(ct + dur + 0.025);
+      oscB.stop(ct + dur + 0.025);
+      raspLfo.stop(ct + dur + 0.025);
+
+      // Raspy beak breath texture
+      this.playNoiseBurst(ctx, dest, ct, dur * 0.85, 1750 * pitchMul, 'bandpass', peak * 0.24, 3.8, 1200);
+    }
+  }
+
+  private sfxMegaGulp(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Colossal cartoon throat swallow (ゴクンッ！！)
+    // Phase 1 ("ゴ"): Deep throat constriction pitch drop (280Hz -> 95Hz)
+    const throatOsc = ctx.createOscillator();
+    const throatFilter = ctx.createBiquadFilter();
+    const throatGain = ctx.createGain();
+
+    throatOsc.type = 'triangle';
+    throatOsc.frequency.setValueAtTime(280, t);
+    throatOsc.frequency.exponentialRampToValueAtTime(95, t + 0.165);
+
+    throatFilter.type = 'bandpass';
+    throatFilter.Q.value = 3.8;
+    throatFilter.frequency.setValueAtTime(720, t);
+    throatFilter.frequency.exponentialRampToValueAtTime(230, t + 0.165);
+
+    throatGain.gain.setValueAtTime(0.0001, t);
+    throatGain.gain.linearRampToValueAtTime(0.5, t + 0.014);
+    throatGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.175);
+
+    throatOsc.connect(throatFilter);
+    throatFilter.connect(throatGain);
+    throatGain.connect(dest);
+    throatOsc.start(t);
+    throatOsc.stop(t + 0.2);
+
+    this.playPitchBend(ctx, dest, 'sine', 280, 95, t, 0.16, 0.42, 0.008);
+    this.playNoiseBurst(ctx, dest, t, 0.14, 560, 'bandpass', 0.22, 2.8, 190);
+
+    // Phase 2 ("クンッ!!"): Resonant Adam's-apple pop up (140Hz -> 420Hz)
+    const popTime = t + 0.165;
+    const popOsc = ctx.createOscillator();
+    const popFilter = ctx.createBiquadFilter();
+    const popGain = ctx.createGain();
+
+    popOsc.type = 'sine';
+    popOsc.frequency.setValueAtTime(140, popTime);
+    popOsc.frequency.exponentialRampToValueAtTime(420, popTime + 0.115);
+
+    popFilter.type = 'peaking';
+    popFilter.frequency.setValueAtTime(420, popTime);
+    popFilter.gain.value = 6;
+    popFilter.Q.value = 3.2;
+
+    popGain.gain.setValueAtTime(0.0001, popTime);
+    popGain.gain.linearRampToValueAtTime(0.46, popTime + 0.008);
+    popGain.gain.exponentialRampToValueAtTime(0.0001, popTime + 0.13);
+
+    popOsc.connect(popFilter);
+    popFilter.connect(popGain);
+    popGain.connect(dest);
+    popOsc.start(popTime);
+    popOsc.stop(popTime + 0.155);
+
+    this.playPitchBend(ctx, dest, 'triangle', 140, 420, popTime, 0.11, 0.26, 0.006);
+    this.playNoiseBurst(ctx, dest, popTime + 0.02, 0.06, 1380, 'bandpass', 0.24, 3.6, 680);
+
+    // Phase 3: Heavy wet sub-bass belly thud
+    const thudTime = t + 0.21;
+    this.playPitchBend(ctx, dest, 'sine', 118, 44, thudTime, 0.2, 0.54, 0.004);
+    this.playNoiseBurst(ctx, dest, thudTime, 0.13, 320, 'lowpass', 0.3, 1.4, 110);
+  }
+
+  private sfxSpitGatling(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Rapid-fire 5-shot cartoon machine-gun cheek-spit (ププププーッ!)
+    for (let i = 0; i < 5; i++) {
+      const isFinale = i === 4;
+      const st = t + i * 0.068;
+      const dur = isFinale ? 0.145 : 0.056;
+      const startHz = (isFinale ? 560 : 470 + i * 24);
+      const endHz = isFinale ? 105 : 125;
+
+      // Cheek-pop plosive pitch drop
+      this.playPitchBend(ctx, dest, 'sine', startHz, endHz, st, dur, isFinale ? 0.46 : 0.36, 0.002);
+      this.playPitchBend(ctx, dest, 'triangle', startHz * 1.35, endHz * 1.2, st, dur * 0.8, 0.22, 0.002);
+
+      // Wet lip-puff spray burst
+      this.playNoiseBurst(
+        ctx,
+        dest,
+        st,
+        dur * 0.92,
+        1750 + i * 110,
+        'bandpass',
+        isFinale ? 0.38 : 0.28,
+        2.6,
+        540
+      );
+      this.playNoiseBurst(ctx, dest, st, 0.022, 3400, 'highpass', 0.16, 1.0);
+
+      if (isFinale) {
+        // Comedic raspberry lip-flutter on the 5th "プーッ!" shot
+        const rasp = ctx.createOscillator();
+        const lfo = ctx.createOscillator();
+        const lfoGain = ctx.createGain();
+        const rGain = ctx.createGain();
+
+        rasp.type = 'sawtooth';
+        rasp.frequency.setValueAtTime(250, st + 0.015);
+        rasp.frequency.exponentialRampToValueAtTime(118, st + dur);
+
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(38, st + 0.015);
+        lfoGain.gain.setValueAtTime(55, st + 0.015);
+        lfo.connect(lfoGain);
+        lfoGain.connect(rasp.frequency);
+
+        rGain.gain.setValueAtTime(0.0001, st + 0.015);
+        rGain.gain.linearRampToValueAtTime(0.24, st + 0.03);
+        rGain.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+
+        rasp.connect(rGain);
+        rGain.connect(dest);
+        rasp.start(st + 0.015);
+        lfo.start(st + 0.015);
+        rasp.stop(st + dur + 0.025);
+        lfo.stop(st + dur + 0.025);
+      }
+    }
+  }
+
+  private sfxSneeze(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Huge comical wind-up gasp inhale (ハァ…) + explosive wet hippo sneeze (ハクション!!)
+    // 1. Comical suspenseful wind-up inhale gasp (0.00s -> 0.29s)
+    if (this.noiseBuffer) {
+      const gaspSrc = ctx.createBufferSource();
+      gaspSrc.buffer = this.noiseBuffer;
+
+      const gaspFilter = ctx.createBiquadFilter();
+      gaspFilter.type = 'bandpass';
+      gaspFilter.Q.value = 3.4;
+      gaspFilter.frequency.setValueAtTime(520, t);
+      gaspFilter.frequency.exponentialRampToValueAtTime(1850, t + 0.27);
+
+      const gaspGain = ctx.createGain();
+      gaspGain.gain.setValueAtTime(0.0001, t);
+      gaspGain.gain.linearRampToValueAtTime(0.26, t + 0.21);
+      gaspGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.29);
+
+      gaspSrc.connect(gaspFilter);
+      gaspFilter.connect(gaspGain);
+      gaspGain.connect(dest);
+      gaspSrc.start(t, 0.1, 0.31);
+    }
+    this.playPitchBend(ctx, dest, 'triangle', 220, 560, t + 0.02, 0.25, 0.18, 0.04);
+
+    // 2. Explosive "HA-KU" vocal snap (0.33s)
+    const blastT = t + 0.33;
+    this.playFormantSyllable(ctx, dest, blastT, 0.095, 640, 310, 980, 2150, 0.34);
+    this.playNoiseBurst(ctx, dest, blastT, 0.06, 2900, 'highpass', 0.38, 1.1);
+
+    // 3. Massive wet "SHON!!" hippo spray explosion (0.40s -> 0.86s)
+    const shonT = t + 0.4;
+    this.playNoiseBurst(ctx, dest, shonT, 0.44, 2400, 'bandpass', 0.54, 1.4, 360);
+    this.playNoiseBurst(ctx, dest, shonT + 0.02, 0.3, 3600, 'highpass', 0.24, 1.2, 1400);
+    this.playPitchBend(ctx, dest, 'sawtooth', 380, 68, shonT, 0.36, 0.3, 0.006);
+    this.playPitchBend(ctx, dest, 'sine', 195, 52, shonT, 0.32, 0.44, 0.004);
+  }
+
+  private sfxAudienceLaugh(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Warm Japanese variety TV studio canned audience laughter burst (ワハハハ!)
+    // 1. Multi-voice rhythmic chuckle formant chorus across 4 vocal registers
+    const voices: Array<{ baseHz: number; f1: number; f2: number; jitter: number }> = [
+      { baseHz: 156, f1: 760, f2: 1360, jitter: 0.0 },
+      { baseHz: 214, f1: 840, f2: 1540, jitter: 0.018 },
+      { baseHz: 288, f1: 940, f2: 1780, jitter: 0.009 },
+      { baseHz: 356, f1: 1020, f2: 2040, jitter: 0.026 },
+    ];
+    const beats = [0.0, 0.115, 0.23, 0.355, 0.49, 0.635];
+
+    beats.forEach((beatOffset, bIdx) => {
+      const envDecay = Math.max(0.32, 1 - bIdx * 0.115);
+      for (const v of voices) {
+        const st = t + beatOffset + v.jitter;
+        const dur = bIdx === 0 ? 0.1 : 0.092;
+        const pitchPeak = v.baseHz * (bIdx === 0 ? 1.24 : 1.15 - bIdx * 0.02);
+        const pitchEnd = v.baseHz * 0.88;
+        this.playFormantSyllable(
+          ctx,
+          dest,
+          st,
+          dur,
+          pitchPeak,
+          pitchEnd,
+          v.f1,
+          v.f2,
+          0.095 * envDecay
+        );
+      }
+      // Rhythmic studio crowd laughter breath burst per chuckle beat
+      this.playNoiseBurst(
+        ctx,
+        dest,
+        t + beatOffset,
+        0.11,
+        1350,
+        'bandpass',
+        0.16 * envDecay,
+        1.9,
+        980
+      );
+    });
+
+    // 2. Warm sustained studio room crowd wash
+    if (this.noiseBuffer) {
+      const crowdSrc = ctx.createBufferSource();
+      crowdSrc.buffer = this.noiseBuffer;
+
+      const crowdFilter = ctx.createBiquadFilter();
+      crowdFilter.type = 'bandpass';
+      crowdFilter.Q.value = 1.4;
+      crowdFilter.frequency.setValueAtTime(1180, t);
+      crowdFilter.frequency.exponentialRampToValueAtTime(860, t + 0.88);
+
+      const crowdGain = ctx.createGain();
+      crowdGain.gain.setValueAtTime(0.0001, t);
+      crowdGain.gain.linearRampToValueAtTime(0.18, t + 0.08);
+      crowdGain.gain.setValueAtTime(0.15, t + 0.45);
+      crowdGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+
+      crowdSrc.connect(crowdFilter);
+      crowdFilter.connect(crowdGain);
+      crowdGain.connect(dest);
+      crowdSrc.start(t, 0.2, 0.93);
+    }
+
+    // 3. Crisp scattered TV studio handclaps
+    const clapTimes = [0.04, 0.13, 0.21, 0.31, 0.42, 0.54, 0.68];
+    clapTimes.forEach((ct, idx) => {
+      const amp = Math.max(0.07, 0.16 - idx * 0.013);
+      this.playNoiseBurst(ctx, dest, t + ct, 0.055, 1750 + (idx % 3) * 260, 'bandpass', amp, 2.4);
+      this.playNoiseBurst(ctx, dest, t + ct + 0.011, 0.042, 2450, 'bandpass', amp * 0.65, 2.6);
+    });
+  }
+
+  private sfxAudienceGasp(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Studio audience "エェェー?!" rising/falling formant chorus
+    // Quick collective intake breath
+    this.playNoiseBurst(ctx, dest, t, 0.07, 1950, 'bandpass', 0.18, 2.2, 2600);
+
+    // 5-voice male + female studio chorus articulating Japanese "エェェー?!"
+    const chorusBaseHz = [162, 198, 258, 312, 368];
+    const startT = t + 0.045;
+    const dur = 0.68;
+
+    const formant1 = ctx.createBiquadFilter();
+    formant1.type = 'bandpass';
+    formant1.Q.value = 4.2;
+    formant1.frequency.setValueAtTime(530, startT);
+    formant1.frequency.exponentialRampToValueAtTime(640, startT + dur * 0.72);
+    formant1.frequency.exponentialRampToValueAtTime(560, startT + dur);
+
+    const formant2 = ctx.createBiquadFilter();
+    formant2.type = 'bandpass';
+    formant2.Q.value = 5.2;
+    formant2.frequency.setValueAtTime(1840, startT);
+    formant2.frequency.exponentialRampToValueAtTime(2180, startT + dur * 0.72);
+    formant2.frequency.exponentialRampToValueAtTime(1920, startT + dur);
+
+    const chorusBus = ctx.createGain();
+    chorusBus.gain.setValueAtTime(0.0001, startT);
+    chorusBus.gain.linearRampToValueAtTime(0.34, startT + 0.07);
+    chorusBus.gain.setValueAtTime(0.36, startT + dur * 0.68);
+    chorusBus.gain.exponentialRampToValueAtTime(0.0001, startT + dur);
+
+    formant1.connect(chorusBus);
+    formant2.connect(chorusBus);
+    chorusBus.connect(dest);
+
+    chorusBaseHz.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const vib = ctx.createOscillator();
+      const vibGain = ctx.createGain();
+      const voiceTrim = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      // "エェ…" (flat/slight dip) -> "ェー?!" (dramatic questioning rise + slight tail inflection)
+      osc.frequency.setValueAtTime(hz, startT);
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.96, startT + 0.2);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.36, startT + 0.54);
+      osc.frequency.exponentialRampToValueAtTime(hz * 1.24, startT + dur);
+
+      vib.type = 'sine';
+      vib.frequency.setValueAtTime(5.2 + idx * 0.45, startT);
+      vibGain.gain.setValueAtTime(hz * 0.022, startT);
+      vib.connect(vibGain);
+      vibGain.connect(osc.frequency);
+
+      voiceTrim.gain.value = 0.26;
+      osc.connect(voiceTrim);
+      voiceTrim.connect(formant1);
+      voiceTrim.connect(formant2);
+
+      osc.start(startT);
+      vib.start(startT);
+      osc.stop(startT + dur + 0.03);
+      vib.stop(startT + dur + 0.03);
+    });
+
+    // Subtle breathy crowd consonance layer
+    this.playNoiseBurst(ctx, dest, startT + 0.04, dur * 0.85, 2050, 'bandpass', 0.11, 2.8, 2450);
+  }
+
+  private sfxSqueakWipe(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // High-pitched rubber squeegee window-glass squeak (キュッキュッ!)
+    const strokes: Array<[number, number, number, number, number]> = [
+      [0.0, 0.092, 1380, 2720, 1960],
+      [0.11, 0.105, 1560, 3180, 2240],
+    ];
+
+    for (const [offset, dur, fStart, fPeak, fEnd] of strokes) {
+      const st = t + offset;
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const gain = ctx.createGain();
+
+      // Stick-slip rubber-on-glass resonant chirp
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(fStart, st);
+      osc.frequency.exponentialRampToValueAtTime(fPeak, st + dur * 0.62);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, st + dur);
+
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(54, st);
+      lfoGain.gain.setValueAtTime(115, st);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      gain.gain.setValueAtTime(0.0001, st);
+      gain.gain.linearRampToValueAtTime(0.28, st + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, st + dur);
+
+      osc.connect(gain);
+      gain.connect(dest);
+
+      osc.start(st);
+      lfo.start(st);
+      osc.stop(st + dur + 0.02);
+      lfo.stop(st + dur + 0.02);
+
+      // Crisp wet glass friction sheen
+      this.playNoiseBurst(ctx, dest, st, dur * 0.85, 3200, 'bandpass', 0.13, 4.5, 5200);
+    }
   }
 }

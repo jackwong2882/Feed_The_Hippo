@@ -32,6 +32,25 @@ export type ItemId =
   | 'balloon'
   | 'golden_melon';
 
+export type ChaosPropId =
+  | 'watermelon_helmet'
+  | 'head_bump_bandage'
+  | 'glowing_phone_belly'
+  | 'soot_snout';
+
+export type MicroEventKind =
+  | 'none'
+  | 'plover_bird'
+  | 'wind_gust'
+  | 'closeup_frenzy';
+
+export type ScreenSplatKind =
+  | 'seed_crack'
+  | 'melon_juice'
+  | 'sneeze_snot'
+  | 'cabbage_leaf'
+  | 'mud_blob';
+
 export type SfxKey =
   | 'throw'
   | 'chomp'
@@ -48,7 +67,15 @@ export type SfxKey =
   | 'shield_ok'
   | 'splat'
   | 'fever'
-  | 'stage_clear';
+  | 'stage_clear'
+  | 'record_scratch'
+  | 'crow_caw'
+  | 'mega_gulp'
+  | 'spit_gatling'
+  | 'sneeze'
+  | 'audience_laugh'
+  | 'audience_gasp'
+  | 'squeak_wipe';
 
 export interface ItemDefinition {
   id: ItemId;
@@ -102,6 +129,18 @@ export interface HippoRenderState {
   time: number;
   isPortrait?: boolean;
   aimingTrap?: boolean;
+  eyeTargetX?: number;
+  eyeTargetY?: number;
+  isTrackingPointer?: boolean;
+  isScaredOfPointer?: boolean;
+  stuffedItems?: ItemId[];
+  cheekStuffLevel?: number;
+  snoutStretchX?: number;
+  snoutStretchY?: number;
+  nostrilTwitch?: number;
+  chaosProps?: ChaosPropId[];
+  activeEvent?: MicroEventKind;
+  windDir?: number;
 }
 
 export interface StageConfig {
@@ -141,4 +180,8 @@ export interface HudSnapshot {
   zookeeperLine: string;
   muted: boolean;
   unlockedMoods: HippoMood[];
+  activeEvent?: MicroEventKind;
+  eventTimeLeft?: number;
+  stuffedCount?: number;
+  hasScreenMess?: boolean;
 }

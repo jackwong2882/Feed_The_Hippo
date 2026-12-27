@@ -1,3 +1,5 @@
+import type { ScreenSplatKind } from '../types';
+
 export type ParticleKind =
   | 'watermelon_juice'
   | 'sparkles'
@@ -50,7 +52,21 @@ interface MosaicCell {
   dripOffset: number;
 }
 
+interface ScreenSplatter {
+  kind: ScreenSplatKind;
+  nx: number;
+  ny: number;
+  health: number;
+  age: number;
+  maxLife: number;
+  scale: number;
+  rotation: number;
+  wipeFlash: number;
+  seed: number;
+}
+
 const MAX_PARTICLES = 240;
+const MAX_SCREEN_SPLATTERS = 8;
 
 const SOCIAL_BADGES: ReadonlyArray<{ label: string; color: string; bg: string }> = [
   { label: '👍 6K', color: '#1d4ed8', bg: '#eff6ff' },
@@ -76,6 +92,8 @@ export class GagEffects {
   private particles: Particle[] = [];
   private impacts: MangaImpact[] = [];
   private slaps: HarisenSlap[] = [];
+  private splatters: ScreenSplatter[] = [];
+  private windStrength = 0;
 
   private lastLogicalW = 960;
   private lastLogicalH = 600;
@@ -197,6 +215,100 @@ export class GagEffects {
     }
   }
 
+  public addScreenSplatter(
+    kind: ScreenSplatKind,
+    normX?: number,
+    normY?: number
+  ): void {
+    const defaultNx =
+      kind === 'cabbage_leaf'
+        ? 0.36 + Math.random() * 0.28
+        : 0.22 + Math.random() * 0.56;
+    const defaultNy =
+      kind === 'cabbage_leaf'
+        ? 0.34 + Math.random() * 0.22
+        : 0.24 + Math.random() * 0.36;
+
+    const rawNx = normX !== undefined && Number.isFinite(normX) ? normX : defaultNx;
+    const rawNy = normY !== undefined && Number.isFinite(normY) ? normY : defaultNy;
+    const nx = Math.max(0.15, Math.min(0.85, rawNx));
+    const ny = Math.max(0.15, Math.min(0.85, rawNy));
+
+    const scale =
+      kind === 'cabbage_leaf'
+        ? 1.06 + Math.random() * 0.14
+        : 0.92 + Math.random() * 0.18;
+    const rotation =
+      kind === 'mud_blob'
+        ? (Math.random() - 0.5) * 0.22
+        : (Math.random() - 0.5) * 0.36;
+
+    this.splatters.push({
+      kind,
+      nx,
+      ny,
+      health: 1.0,
+      age: 0,
+      maxLife: 8.5,
+      scale,
+      rotation,
+      wipeFlash: 0,
+      seed: Math.random() * 1000,
+    });
+
+    if (this.splatters.length > MAX_SCREEN_SPLATTERS) {
+      this.splatters.shift();
+    }
+  }
+
+  public wipeScreenAt(
+    logicalX: number,
+    logicalY: number,
+    logicalW: number,
+    logicalH: number
+  ): number {
+    const w = logicalW > 0 ? logicalW : this.lastLogicalW;
+    const h = logicalH > 0 ? logicalH : this.lastLogicalH;
+    this.lastLogicalW = w;
+    this.lastLogicalH = h;
+
+    let wipedCount = 0;
+    for (let i = this.splatters.length - 1; i >= 0; i--) {
+      const splat = this.splatters[i];
+      const cx = splat.nx * w;
+      const cy = splat.ny * h;
+      const dist = Math.hypot(logicalX - cx, logicalY - cy);
+      if (dist <= 105) {
+        splat.health -= 0.42;
+        splat.wipeFlash = 0.15;
+        this.spawnSoapFoamSparkles(logicalX, logicalY);
+
+        if (splat.health <= 0) {
+          this.splatters.splice(i, 1);
+          this.triggerParticles('sparkles', cx, cy);
+          wipedCount += 1;
+        }
+      }
+    }
+
+    if (this.particles.length > MAX_PARTICLES) {
+      this.particles.splice(0, this.particles.length - MAX_PARTICLES);
+    }
+    return wipedCount;
+  }
+
+  public hasScreenMess(): boolean {
+    return this.splatters.length > 0;
+  }
+
+  public setWindEffect(windStrength: number): void {
+    if (!Number.isFinite(windStrength)) {
+      this.windStrength = 0;
+      return;
+    }
+    this.windStrength = Math.max(-1, Math.min(1, windStrength));
+  }
+
   public isFrozen(): boolean {
     return this.freezeTimer > 0;
   }
@@ -205,6 +317,8 @@ export class GagEffects {
     this.particles = [];
     this.impacts = [];
     this.slaps = [];
+    this.splatters = [];
+    this.windStrength = 0;
     this.freezeTimer = 0;
     this.freezeDuration = 0;
     this.currentZoom = 1;
@@ -304,6 +418,20 @@ export class GagEffects {
         this.slaps.splice(i, 1);
       }
     }
+
+    // Update 4th-wall camera glass splatters
+    for (let i = this.splatters.length - 1; i >= 0; i--) {
+      const splat = this.splatters[i];
+      splat.age += safeDt;
+      if (splat.age >= splat.maxLife || splat.health <= 0) {
+        this.splatters.splice(i, 1);
+        continue;
+      }
+      splat.ny = Math.min(0.85, splat.ny + safeDt * 0.018);
+      if (splat.wipeFlash > 0) {
+        splat.wipeFlash = Math.max(0, splat.wipeFlash - safeDt);
+      }
+    }
   }
 
   public applyCameraTransform(
@@ -349,22 +477,32 @@ export class GagEffects {
       this.renderSpeedLines(ctx, logicalW, logicalH);
     }
 
-    // 2. Active particles
+    // 2. Crazy zoo wind gust ribbons & swirling leaves
+    if (Math.abs(this.windStrength) > 0.05) {
+      this.renderWindGusts(ctx, logicalW, logicalH);
+    }
+
+    // 3. Active particles
     this.renderParticles(ctx);
 
-    // 3. Mud pixel-mosaic censorship overlay
+    // 4. Mud pixel-mosaic censorship overlay
     if (this.mosaicTimer > 0) {
       this.renderMudMosaic(ctx, logicalW, logicalH);
     }
 
-    // 4. Harisen slap animation
+    // 5. Harisen slap animation
     for (const slap of this.slaps) {
       this.renderHarisenSlap(ctx, slap, logicalW);
     }
 
-    // 5. Manga impact callouts on top
+    // 6. Manga impact callouts on top
     for (const imp of this.impacts) {
       this.renderMangaImpact(ctx, imp, logicalW, logicalH);
+    }
+
+    // 7. 4th-wall camera glass splatters right on top of the screen lens
+    if (this.splatters.length > 0) {
+      this.renderScreenSplatters(ctx, logicalW, logicalH);
     }
   }
 
@@ -623,6 +761,29 @@ export class GagEffects {
         life: 0.52 + Math.random() * 0.36,
         gravity: 690,
         color: dropColors[i % dropColors.length],
+        accent: '#ffffff',
+      });
+    }
+  }
+
+  private spawnSoapFoamSparkles(x: number, y: number): void {
+    const colors = ['#ffffff', '#67e8f9', '#a5f3fc', '#e0f2fe'];
+    for (let i = 0; i < 4; i++) {
+      const ang = (i / 4) * Math.PI * 2 + Math.random() * 0.8;
+      const speed = 42 + Math.random() * 95;
+      this.particles.push({
+        shape: 'star',
+        x: x + (Math.random() - 0.5) * 26,
+        y: y + (Math.random() - 0.5) * 26,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed - 35,
+        size: 8 + Math.random() * 9,
+        rotation: Math.random() * Math.PI,
+        vRot: (Math.random() - 0.5) * 6,
+        age: 0,
+        life: 0.42 + Math.random() * 0.25,
+        gravity: -24,
+        color: colors[i % colors.length],
         accent: '#ffffff',
       });
     }
@@ -1311,6 +1472,898 @@ export class GagEffects {
 
     ctx.fillStyle = fill;
     ctx.fillText(imp.text, 0, 0);
+    ctx.restore();
+  }
+
+  private renderWindGusts(
+    ctx: CanvasRenderingContext2D,
+    logicalW: number,
+    logicalH: number
+  ): void {
+    const mag = Math.min(1, Math.abs(this.windStrength));
+    const dir = this.windStrength >= 0 ? 1 : -1;
+    const isPortrait = logicalW < 680 || logicalH > logicalW * 1.02;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 9 lively animated translucent white/gold anime wind-stream ribbons
+    const ribbonCount = 9;
+    for (let i = 0; i < ribbonCount; i++) {
+      const yFrac = 0.11 + (i / (ribbonCount - 1)) * 0.63;
+      const yBase =
+        logicalH * yFrac + Math.sin(this.elapsed * 2.5 + i * 1.85) * 14;
+      const ribbonLen = (isPortrait ? 132 : 196) * (0.76 + (i % 3) * 0.22);
+      const span = logicalW + ribbonLen * 2.4;
+      const speed = (410 + mag * 530) * (0.82 + ((i * 37) % 5) * 0.11);
+      const travel = (this.elapsed * speed + i * (span / ribbonCount)) % span;
+      const headX =
+        dir > 0
+          ? -ribbonLen * 1.2 + travel
+          : logicalW + ribbonLen * 1.2 - travel;
+      const tailX = headX - dir * ribbonLen;
+      const waveAmp = (7 + (i % 3) * 5) * (0.72 + mag * 0.38);
+      const phase = this.elapsed * 8.5 + i * 2.1;
+
+      const isGold = i % 3 === 1;
+      const alpha = (isGold ? 0.48 : 0.42) * (0.45 + mag * 0.55);
+      ctx.strokeStyle = isGold
+        ? `rgba(254, 240, 138, ${alpha})`
+        : `rgba(255, 255, 255, ${alpha})`;
+      ctx.lineWidth = (isGold ? 3.8 : 2.8) * (isPortrait ? 0.9 : 1.0);
+
+      const mid1X = tailX + dir * ribbonLen * 0.33;
+      const mid2X = tailX + dir * ribbonLen * 0.68;
+      const yTail = yBase + Math.sin(phase) * waveAmp * 0.6;
+      const yMid1 = yBase - Math.cos(phase + 0.9) * waveAmp;
+      const yMid2 = yBase + Math.cos(phase + 1.9) * waveAmp;
+      const yHead = yBase + Math.sin(phase + 2.8) * waveAmp * 0.5;
+
+      ctx.beginPath();
+      ctx.moveTo(tailX, yTail);
+      ctx.bezierCurveTo(mid1X, yMid1, mid2X, yMid2, headX, yHead);
+      ctx.stroke();
+
+      // Playful anime wind loop curl near the leading tip on every 3rd ribbon
+      if (i % 3 === 0) {
+        const loopR = (isPortrait ? 11 : 14) * (0.8 + mag * 0.25);
+        const loopCx = headX - dir * loopR * 1.2;
+        const loopCy = yHead - loopR * 0.85;
+        ctx.beginPath();
+        ctx.arc(loopCx, loopCy, loopR, 0.2, Math.PI * 1.85);
+        ctx.stroke();
+      }
+    }
+
+    // 10 swirling zoo leaf flecks sweeping across in the direction of windStrength
+    const leafColors = ['#4ade80', '#86efac', '#facc15', '#22c55e', '#bef264'];
+    const leafCount = 10;
+    for (let k = 0; k < leafCount; k++) {
+      const spanX = logicalW + 120;
+      const leafSpeed = (340 + mag * 460) * (0.78 + ((k * 19) % 5) * 0.13);
+      const rawTravel = (this.elapsed * leafSpeed + k * (spanX / leafCount)) % spanX;
+      const lx = dir > 0 ? -60 + rawTravel : logicalW + 60 - rawTravel;
+      const baseLy = logicalH * (0.14 + ((k * 43) % 10) * 0.062);
+      const ly =
+        baseLy +
+        Math.sin(this.elapsed * 5.6 + k * 1.9) * (16 + mag * 14);
+      const spin = this.elapsed * (6.2 + (k % 4) * 1.7) * dir + k;
+      const leafR = (isPortrait ? 7.5 : 9) * (0.82 + (k % 3) * 0.16);
+
+      ctx.save();
+      ctx.globalAlpha = 0.82 * (0.5 + mag * 0.5);
+      ctx.translate(lx, ly);
+      ctx.rotate(spin);
+
+      ctx.fillStyle = leafColors[k % leafColors.length];
+      ctx.strokeStyle = '#14532d';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-leafR, 0);
+      ctx.quadraticCurveTo(0, -leafR * 0.68, leafR, 0);
+      ctx.quadraticCurveTo(0, leafR * 0.68, -leafR, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(254, 249, 195, 0.78)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-leafR * 0.75, 0);
+      ctx.lineTo(leafR * 0.75, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private renderScreenSplatters(
+    ctx: CanvasRenderingContext2D,
+    logicalW: number,
+    logicalH: number
+  ): void {
+    const isPortrait = logicalW < 680 || logicalH > logicalW * 1.02;
+    const vwScale = isPortrait ? 0.84 : 1.0;
+
+    for (const splat of this.splatters) {
+      const lifeRatio = splat.maxLife > 0 ? splat.age / splat.maxLife : 0;
+      const endFade =
+        lifeRatio > 0.8 ? Math.max(0, 1 - (lifeRatio - 0.8) / 0.2) : 1;
+      const healthClamped = Math.max(0, Math.min(1, splat.health));
+      const alpha = endFade * (0.44 + 0.56 * healthClamped);
+
+      let popScale = 1.0;
+      if (splat.age < 0.14) {
+        const u = splat.age / 0.14;
+        popScale = 0.35 + Math.sin(u * Math.PI * 0.5) * 0.82;
+      } else if (splat.age < 0.24) {
+        const u = (splat.age - 0.14) / 0.1;
+        popScale = 1.17 - u * 0.17;
+      }
+
+      const totalScale =
+        splat.scale * vwScale * popScale * (0.78 + 0.22 * healthClamped);
+      const cx = splat.nx * logicalW;
+      const cy = splat.ny * logicalH;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.scale(totalScale, totalScale);
+
+      switch (splat.kind) {
+        case 'seed_crack':
+          this.drawSeedCrackSplat(ctx, splat);
+          break;
+        case 'melon_juice':
+          this.drawMelonJuiceSplat(ctx, splat);
+          break;
+        case 'sneeze_snot':
+          this.drawSneezeSnotSplat(ctx, splat);
+          break;
+        case 'cabbage_leaf':
+          this.drawCabbageLeafSplat(ctx, splat);
+          break;
+        case 'mud_blob':
+          this.drawMudBlobSplat(ctx, splat);
+          break;
+      }
+
+      if (splat.wipeFlash > 0) {
+        const flashProgress = Math.min(1, splat.wipeFlash / 0.15);
+        this.drawWipeFlashOverlay(ctx, flashProgress);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  private drawSeedCrackSplat(
+    ctx: CanvasRenderingContext2D,
+    splat: ScreenSplatter
+  ): void {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Subtle frosted-glass impact halo on the camera lens
+    const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 84);
+    halo.addColorStop(0, 'rgba(224, 242, 254, 0.36)');
+    halo.addColorStop(0.5, 'rgba(186, 230, 253, 0.14)');
+    halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, 84, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Precompute 11 spiderweb radial crack rays
+    const rayCount = 11;
+    const rayAngles: number[] = [];
+    const rayRadii: number[] = [];
+    for (let i = 0; i < rayCount; i++) {
+      const jitter = Math.sin(splat.seed + i * 3.17) * 0.12;
+      rayAngles.push(splat.rotation + (i / rayCount) * Math.PI * 2 + jitter);
+      const lenNoise = (Math.sin(splat.seed * 1.7 + i * 5.13) + 1) * 0.5;
+      rayRadii.push(64 + lenNoise * 28);
+    }
+
+    // Concentric spiderweb fracture rings (dark refraction shadow + crisp ice-white crack)
+    const ringScales = [0.26, 0.54, 0.82];
+    for (let pass = 0; pass < 2; pass++) {
+      const off = pass === 0 ? 1.4 : 0;
+      ctx.strokeStyle =
+        pass === 0 ? 'rgba(15, 23, 42, 0.45)' : 'rgba(240, 249, 255, 0.9)';
+      ctx.lineWidth = pass === 0 ? 2.2 : 1.7;
+
+      for (let rIdx = 0; rIdx < ringScales.length; rIdx++) {
+        const rs = ringScales[rIdx];
+        ctx.beginPath();
+        for (let i = 0; i <= rayCount; i++) {
+          const idx = i % rayCount;
+          const ang = rayAngles[idx];
+          const wobble = 1 + Math.sin(splat.seed * 2.3 + idx * 4.1 + rIdx) * 0.08;
+          const rad = rayRadii[idx] * rs * wobble;
+          const px = Math.cos(ang) * rad + off;
+          const py = Math.sin(ang) * rad + off;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+
+      // Jagged radial glass cracks radiating from center crater
+      ctx.lineWidth = pass === 0 ? 2.6 : 2.0;
+      for (let i = 0; i < rayCount; i++) {
+        const a0 = rayAngles[i];
+        const rMax = rayRadii[i];
+        const kink1 = a0 + Math.sin(splat.seed + i * 2.7) * 0.05;
+        const kink2 = a0 - Math.cos(splat.seed + i * 3.9) * 0.04;
+        ctx.beginPath();
+        ctx.moveTo(off, off);
+        ctx.lineTo(Math.cos(kink1) * rMax * 0.36 + off, Math.sin(kink1) * rMax * 0.36 + off);
+        ctx.lineTo(Math.cos(kink2) * rMax * 0.7 + off, Math.sin(kink2) * rMax * 0.7 + off);
+        ctx.lineTo(Math.cos(a0) * rMax + off, Math.sin(a0) * rMax + off);
+        ctx.stroke();
+      }
+    }
+
+    // Wet droplet meniscus & frosted center glass chip
+    ctx.fillStyle = 'rgba(125, 211, 252, 0.38)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 11.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wet glistening 1mm tiny green sprout stuck dead-center on the glass!
+    // Tiny sprout stem
+    ctx.strokeStyle = '#15803d';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 2);
+    ctx.quadraticCurveTo(-1, -4, 0, -9);
+    ctx.stroke();
+
+    // Two tiny green cotyledon leaves
+    ctx.fillStyle = '#4ade80';
+    ctx.strokeStyle = '#14532d';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(-4.2, -9.5, 4.2, 2.2, -0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(4.2, -9.5, 4.2, 2.2, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tiny seed body + wet white glint
+    ctx.fillStyle = '#84cc16';
+    ctx.strokeStyle = '#14532d';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 2.5, 3.4, 4.4, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-1.1, 1.1, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Miniature leader line + comic "ピトッ… (1mm)" callout sticker tag
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(8, -7);
+    ctx.lineTo(22, -24);
+    ctx.stroke();
+
+    const tagText = 'ピトッ… (1mm)';
+    ctx.font = '800 12px "Hiragino Kaku Gothic ProN", "Noto Sans TC", "Segoe UI", sans-serif';
+    const tagW = Math.max(88, ctx.measureText(tagText).width + 16);
+    const tagH = 22;
+    const tagX = 16;
+    const tagY = -24 - tagH;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+    this.roundRect(ctx, tagX + 2, tagY + 2, tagW, tagH, 7);
+    ctx.fill();
+
+    ctx.fillStyle = '#fffbeb';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    this.roundRect(ctx, tagX, tagY, tagW, tagH, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tagText, tagX + tagW * 0.5, tagY + tagH * 0.5 + 0.5);
+
+    ctx.restore();
+  }
+
+  private drawMelonJuiceSplat(
+    ctx: CanvasRenderingContext2D,
+    splat: ScreenSplatter
+  ): void {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 3 dripping crimson syrup trails sliding straight down the glass (+Y)
+    const dripSpecs = [
+      { x: -33, baseLen: 36, speed: 9.5, width: 9.5 },
+      { x: 4, baseLen: 56, speed: 13.5, width: 12 },
+      { x: 35, baseLen: 42, speed: 11, width: 10 },
+    ];
+    for (const d of dripSpecs) {
+      const len = d.baseLen + Math.min(54, splat.age * d.speed);
+      ctx.strokeStyle = 'rgba(225, 29, 72, 0.86)';
+      ctx.lineWidth = d.width;
+      ctx.beginPath();
+      ctx.moveTo(d.x, 18);
+      ctx.lineTo(d.x, 18 + len);
+      ctx.stroke();
+
+      // Plump syrup drop bulb at bottom of trail
+      const tipY = 18 + len;
+      const bulbR = d.width * 0.72;
+      ctx.fillStyle = '#ff2e55';
+      ctx.strokeStyle = 'rgba(136, 19, 55, 0.72)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(d.x, tipY, bulbR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vertical wet window highlight on drip
+      ctx.strokeStyle = 'rgba(255, 228, 230, 0.78)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(d.x - d.width * 0.22, 26);
+      ctx.lineTo(d.x - d.width * 0.22, tipY - 2);
+      ctx.stroke();
+    }
+
+    // Main glossy crimson-pink watermelon pulp splat + stuck black seeds
+    ctx.save();
+    ctx.rotate(splat.rotation);
+
+    const lobes = 10;
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < lobes * 2; i++) {
+      const ang = (i / (lobes * 2)) * Math.PI * 2;
+      const wave = Math.sin(splat.seed + i * 2.43) * 7;
+      const r = (i % 2 === 0 ? 74 : 49) + wave;
+      pts.push({ x: Math.cos(ang) * r, y: Math.sin(ang) * r * 0.92 });
+    }
+
+    const pulpGrad = ctx.createRadialGradient(-12, -14, 8, 0, 0, 82);
+    pulpGrad.addColorStop(0, 'rgba(255, 117, 143, 0.93)');
+    pulpGrad.addColorStop(0.55, 'rgba(255, 46, 85, 0.9)');
+    pulpGrad.addColorStop(1, 'rgba(190, 18, 60, 0.88)');
+
+    ctx.fillStyle = pulpGrad;
+    ctx.strokeStyle = 'rgba(136, 19, 55, 0.78)';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    const totalPts = pts.length;
+    const firstMidX = (pts[totalPts - 1].x + pts[0].x) * 0.5;
+    const firstMidY = (pts[totalPts - 1].y + pts[0].y) * 0.5;
+    ctx.moveTo(firstMidX, firstMidY);
+    for (let i = 0; i < totalPts; i++) {
+      const curr = pts[i];
+      const next = pts[(i + 1) % totalPts];
+      ctx.quadraticCurveTo(
+        curr.x,
+        curr.y,
+        (curr.x + next.x) * 0.5,
+        (curr.y + next.y) * 0.5
+      );
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Satellite crimson splash droplets around splat
+    for (let s = 0; s < 5; s++) {
+      const ang = splat.seed * 0.4 + s * 1.26;
+      const dist = 80 + (s % 3) * 9;
+      const dx = Math.cos(ang) * dist;
+      const dy = Math.sin(ang) * dist * 0.88;
+      const dr = 5.5 + (s % 3) * 2;
+      ctx.fillStyle = '#ff3b63';
+      ctx.beginPath();
+      ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Glossy white window-glass reflection arcs
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(-6, -6, 38, Math.PI * 1.08, Math.PI * 1.48);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(-26, -24, 9, 4.5, -0.55, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 5 stuck black watermelon seeds plastered on the glass
+    const seedCoords = [
+      { x: -24, y: -8, rot: -0.45 },
+      { x: 18, y: -18, rot: 0.62 },
+      { x: 6, y: 16, rot: 0.18 },
+      { x: -16, y: 26, rot: -0.85 },
+      { x: 31, y: 11, rot: 1.05 },
+    ];
+    for (const sc of seedCoords) {
+      ctx.save();
+      ctx.translate(sc.x, sc.y);
+      ctx.rotate(sc.rot);
+
+      // Wet pink meniscus halo around stuck seed
+      ctx.fillStyle = 'rgba(255, 205, 215, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 6.8, 10.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glossy black watermelon seed
+      ctx.fillStyle = '#1e191d';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.8, 8.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#a1a1aa';
+      ctx.beginPath();
+      ctx.ellipse(-1.4, -2.2, 1.3, 2.8, 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private drawSneezeSnotSplat(
+    ctx: CanvasRenderingContext2D,
+    splat: ScreenSplatter
+  ): void {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 2 slowly oozing translucent aqua-lime sneeze trails sliding down (+Y)
+    const oozeTrails = [
+      { x: -22, base: 30, rate: 10.5, w: 13 },
+      { x: 21, base: 44, rate: 12.5, w: 15 },
+    ];
+    for (const tr of oozeTrails) {
+      const len = tr.base + Math.min(52, splat.age * tr.rate);
+      ctx.strokeStyle = 'rgba(94, 234, 212, 0.72)';
+      ctx.lineWidth = tr.w;
+      ctx.beginPath();
+      ctx.moveTo(tr.x, 16);
+      ctx.lineTo(tr.x, 16 + len);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(163, 230, 53, 0.78)';
+      ctx.strokeStyle = 'rgba(15, 118, 110, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(tr.x, 16 + len, tr.w * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(tr.x - tr.w * 0.2, 16 + len - 2, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Translucent glossy aqua-lime cartoon sneeze blob & iridescent bubbles
+    ctx.save();
+    ctx.rotate(splat.rotation * 0.6);
+
+    const lobes = 9;
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < lobes * 2; i++) {
+      const ang = (i / (lobes * 2)) * Math.PI * 2;
+      const wobble = Math.sin(this.elapsed * 3.5 + splat.seed + i * 1.9) * 4.5;
+      const r = (i % 2 === 0 ? 70 : 50) + wobble;
+      pts.push({ x: Math.cos(ang) * r, y: Math.sin(ang) * r * 0.9 });
+    }
+
+    const snotGrad = ctx.createRadialGradient(-14, -14, 6, 0, 0, 78);
+    snotGrad.addColorStop(0, 'rgba(217, 249, 157, 0.82)');
+    snotGrad.addColorStop(0.52, 'rgba(110, 231, 183, 0.76)');
+    snotGrad.addColorStop(1, 'rgba(20, 184, 166, 0.78)');
+
+    ctx.fillStyle = snotGrad;
+    ctx.strokeStyle = 'rgba(15, 118, 110, 0.82)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    const n = pts.length;
+    ctx.moveTo((pts[n - 1].x + pts[0].x) * 0.5, (pts[n - 1].y + pts[0].y) * 0.5);
+    for (let i = 0; i < n; i++) {
+      const c = pts[i];
+      const nx = pts[(i + 1) % n];
+      ctx.quadraticCurveTo(c.x, c.y, (c.x + nx.x) * 0.5, (c.y + nx.y) * 0.5);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Surrounding sneeze spray droplets
+    for (let d = 0; d < 6; d++) {
+      const ang = splat.seed + d * 1.04;
+      const dist = 76 + (d % 3) * 10;
+      const dx = Math.cos(ang) * dist;
+      const dy = Math.sin(ang) * dist * 0.86;
+      const dr = 4.5 + (d % 3) * 2.2;
+      ctx.fillStyle = d % 2 === 0 ? 'rgba(163, 230, 53, 0.84)' : 'rgba(94, 234, 212, 0.84)';
+      ctx.strokeStyle = 'rgba(15, 118, 110, 0.7)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 3 glossy breathing cartoon sneeze bubbles with shiny white wet highlights
+    const bubbles = [
+      { x: -17, y: -10, r: 20 },
+      { x: 22, y: 7, r: 14 },
+      { x: 5, y: -26, r: 9.5 },
+    ];
+    for (let b = 0; b < bubbles.length; b++) {
+      const bub = bubbles[b];
+      const pulse = 1 + Math.sin(this.elapsed * 5.2 + b * 2.1) * 0.06;
+      const br = bub.r * pulse;
+
+      ctx.fillStyle = 'rgba(236, 253, 245, 0.46)';
+      ctx.strokeStyle = 'rgba(13, 148, 136, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bub.x, bub.y, br, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Shiny white window-wet highlight crescent
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.beginPath();
+      ctx.ellipse(
+        bub.x - br * 0.34,
+        bub.y - br * 0.34,
+        br * 0.28,
+        br * 0.16,
+        -0.65,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    ctx.restore();
+
+    // Playful comic sneeze label ("ハクション💦")
+    const label = 'ハクション💦';
+    ctx.font = 'italic 900 17px "Hiragino Kaku Gothic ProN", "Noto Sans TC", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 5;
+    ctx.strokeText(label, 0, -64);
+    ctx.fillStyle = '#ecfccb';
+    ctx.fillText(label, 0, -64);
+
+    ctx.restore();
+  }
+
+  private drawCabbageLeafSplat(
+    ctx: CanvasRenderingContext2D,
+    splat: ScreenSplatter
+  ): void {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.save();
+    ctx.rotate(splat.rotation);
+
+    // Soft pressed-against-glass leaf shadow
+    ctx.fillStyle = 'rgba(20, 83, 45, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(4, 6, 94, 86, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Giant comical semi-translucent curly green cabbage leaf contour (14 ruffles)
+    const frills = 14;
+    const leafPts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < frills * 2; i++) {
+      const ang = (i / (frills * 2)) * Math.PI * 2;
+      const ruffle = Math.sin(splat.seed + i * 1.8) * 5.5;
+      const r = (i % 2 === 0 ? 98 : 83) + ruffle;
+      leafPts.push({ x: Math.cos(ang) * r * 1.04, y: Math.sin(ang) * r * 0.94 });
+    }
+
+    const leafGrad = ctx.createRadialGradient(0, 38, 10, 0, -6, 104);
+    leafGrad.addColorStop(0, 'rgba(236, 252, 203, 0.88)');
+    leafGrad.addColorStop(0.38, 'rgba(132, 204, 22, 0.85)');
+    leafGrad.addColorStop(0.75, 'rgba(34, 197, 94, 0.84)');
+    leafGrad.addColorStop(1, 'rgba(21, 128, 61, 0.86)');
+
+    ctx.fillStyle = leafGrad;
+    ctx.strokeStyle = '#14532d';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    const total = leafPts.length;
+    ctx.moveTo(
+      (leafPts[total - 1].x + leafPts[0].x) * 0.5,
+      (leafPts[total - 1].y + leafPts[0].y) * 0.5
+    );
+    for (let i = 0; i < total; i++) {
+      const curr = leafPts[i];
+      const next = leafPts[(i + 1) % total];
+      ctx.quadraticCurveTo(
+        curr.x,
+        curr.y,
+        (curr.x + next.x) * 0.5,
+        (curr.y + next.y) * 0.5
+      );
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner crinkly cabbage fold arcs
+    ctx.strokeStyle = 'rgba(21, 128, 61, 0.42)';
+    ctx.lineWidth = 2;
+    for (let f = 0; f < 5; f++) {
+      const fa = -Math.PI * 0.85 + f * 0.42;
+      ctx.beginPath();
+      ctx.arc(0, 4, 66 + (f % 2) * 10, fa, fa + 0.28);
+      ctx.stroke();
+    }
+
+    // Thick creamy-white central cabbage stem rib & branching lateral veins
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.84)';
+    ctx.strokeStyle = 'rgba(101, 163, 13, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-11, 78);
+    ctx.quadraticCurveTo(-5, 10, 0, -68);
+    ctx.quadraticCurveTo(5, 10, 11, 78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    const veinPairs = [
+      { y0: 44, xEnd: 56, yEnd: 16, w: 4.5 },
+      { y0: 14, xEnd: 68, yEnd: -18, w: 3.8 },
+      { y0: -18, xEnd: 52, yEnd: -50, w: 3.0 },
+    ];
+    ctx.strokeStyle = 'rgba(254, 249, 195, 0.8)';
+    for (const vp of veinPairs) {
+      ctx.lineWidth = vp.w;
+      ctx.beginPath();
+      ctx.moveTo(-3, vp.y0);
+      ctx.quadraticCurveTo(-vp.xEnd * 0.55, vp.y0 - 6, -vp.xEnd, vp.yEnd);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(3, vp.y0);
+      ctx.quadraticCurveTo(vp.xEnd * 0.55, vp.y0 - 6, vp.xEnd, vp.yEnd);
+      ctx.stroke();
+    }
+
+    // Flattened wet water drops trapped between cabbage leaf and camera glass
+    const wetDrops = [
+      { x: -32, y: -22, r: 7 },
+      { x: 36, y: -6, r: 5.5 },
+      { x: -24, y: 28, r: 6 },
+      { x: 26, y: 34, r: 8 },
+    ];
+    for (const wd of wetDrops) {
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(wd.x, wd.y, wd.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Bold plastered-on-glass manga slap tag ("ベチャッ!")
+    ctx.save();
+    ctx.translate(42, -68);
+    ctx.rotate(-0.14);
+    ctx.font = 'italic 900 21px "Hiragino Kaku Gothic ProN", "Noto Sans TC", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#14532d';
+    ctx.lineWidth = 6;
+    ctx.strokeText('ベチャッ!', 0, 0);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('ベチャッ!', 0, 0);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  private drawMudBlobSplat(
+    ctx: CanvasRenderingContext2D,
+    splat: ScreenSplatter
+  ): void {
+    ctx.save();
+
+    // Earthy mud smudge backdrop glow + 2 muddy drips sliding down (+Y)
+    const mudGlow = ctx.createRadialGradient(0, 0, 14, 0, 0, 88);
+    mudGlow.addColorStop(0, 'rgba(62, 45, 24, 0.65)');
+    mudGlow.addColorStop(0.7, 'rgba(79, 55, 29, 0.35)');
+    mudGlow.addColorStop(1, 'rgba(62, 45, 24, 0)');
+    ctx.fillStyle = mudGlow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 88, 0, Math.PI * 2);
+    ctx.fill();
+
+    const mudDrips = [
+      { x: -28, base: 34, rate: 8.5, w: 12 },
+      { x: 24, base: 46, rate: 10.5, w: 14 },
+    ];
+    ctx.lineCap = 'round';
+    for (const md of mudDrips) {
+      const len = md.base + Math.min(44, splat.age * md.rate);
+      ctx.strokeStyle = '#4f371d';
+      ctx.lineWidth = md.w;
+      ctx.beginPath();
+      ctx.moveTo(md.x, 18);
+      ctx.lineTo(md.x, 18 + len);
+      ctx.stroke();
+
+      ctx.fillStyle = '#5d4023';
+      ctx.beginPath();
+      ctx.arc(md.x, 18 + len, md.w * 0.62, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Chunky pixelated Japanese TV mud mosaic blocks (9x7 cluster)
+    const cols = 9;
+    const rows = 7;
+    const cell = 17;
+    const ox = -(cols * cell) * 0.5;
+    const oy = -(rows * cell) * 0.5;
+    const flicker = Math.floor(this.elapsed * 8);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ux = (c + 0.5) / cols - 0.5;
+        const uy = (r + 0.5) / rows - 0.5;
+        const dist = Math.sqrt(ux * ux * 1.15 + uy * uy * 1.45);
+        const noise =
+          Math.sin(splat.seed + c * 2.3 + r * 3.7) * 0.09 +
+          Math.cos(splat.seed + r * 1.9 - c * 1.7) * 0.07;
+        if (dist <= 0.54 + noise) {
+          const hashIdx =
+            Math.abs(Math.floor(splat.seed * 7 + r * 11 + c * 5 + ((r + c) % 3 === 0 ? flicker : 0))) %
+            MOSAIC_PALETTE.length;
+          const bx = ox + c * cell;
+          const by = oy + r * cell;
+          ctx.fillStyle = MOSAIC_PALETTE[hashIdx];
+          ctx.fillRect(bx, by, cell + 0.6, cell + 0.6);
+          ctx.strokeStyle = 'rgba(28, 20, 12, 0.34)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx, by, cell, cell);
+        }
+      }
+    }
+
+    // Chunky mud splash clods around perimeter
+    for (let m = 0; m < 5; m++) {
+      const ang = splat.seed * 0.6 + m * 1.25;
+      const dist = 72 + (m % 2) * 11;
+      ctx.fillStyle = MOSAIC_PALETTE[(m + 2) % MOSAIC_PALETTE.length];
+      ctx.strokeStyle = '#2d2113';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ang) * dist, Math.sin(ang) * dist * 0.82, 6 + (m % 3) * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Crooked yellow-and-black Japanese TV "⚠️ 放送事故 / WIPE ME!" censorship sticker
+    ctx.save();
+    ctx.rotate(splat.rotation * 0.5 - 0.09);
+
+    const barW = 198;
+    const barH = 38;
+    const barX = -barW * 0.5;
+    const barY = -barH * 0.5 + 4;
+
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+    ctx.fillRect(barX + 4, barY + 4, barW, barH);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(barX, barY, barW, barH);
+    ctx.clip();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = '#181416';
+    for (let sx = barX - barH; sx < barX + barW + barH; sx += 20) {
+      ctx.beginPath();
+      ctx.moveTo(sx, barY);
+      ctx.lineTo(sx + 10, barY);
+      ctx.lineTo(sx + 10 - 15, barY + barH);
+      ctx.lineTo(sx - 15, barY + barH);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = '#181416';
+    ctx.fillRect(barX + 5, barY + 5, barW - 10, barH - 10);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(barX + 1.5, barY + 1.5, barW - 3, barH - 3);
+
+    ctx.font = '900 13px "Hiragino Kaku Gothic ProN", "Noto Sans TC", "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('⚠️ 放送事故 / WIPE ME!', 0, 4.5, barW - 16);
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private drawWipeFlashOverlay(
+    ctx: CanvasRenderingContext2D,
+    flashProgress: number
+  ): void {
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // Glossy diagonal rubber-squeegee gleam across the splatter
+    const sweepOffset = (1 - flashProgress) * 52 - 26;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${0.72 * flashProgress})`;
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.moveTo(-58 + sweepOffset, 44);
+    ctx.lineTo(44 + sweepOffset, -58);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(103, 232, 249, ${0.62 * flashProgress})`;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(-42 + sweepOffset, 56);
+    ctx.lineTo(58 + sweepOffset, -44);
+    ctx.stroke();
+
+    // Sparkling cyan/white soap-foam bubbles & 4-point twinkles
+    const starOffsets = [
+      { x: -34, y: -26, r: 12 },
+      { x: 32, y: -18, r: 10 },
+      { x: 8, y: 28, r: 13 },
+    ];
+    for (const st of starOffsets) {
+      ctx.save();
+      ctx.globalAlpha = flashProgress;
+      ctx.translate(st.x, st.y);
+      this.drawFourPointStar(ctx, st.r * (0.7 + 0.3 * flashProgress), '#67e8f9', '#ffffff');
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 

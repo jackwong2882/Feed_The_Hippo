@@ -1,9 +1,10 @@
 import { SoundEngine } from '../audio/SoundEngine';
 import { GagEffects } from '../effects/GagEffects';
 import { HippoRenderer } from '../hippo/HippoRenderer';
-import { getReactionCopy, getUiText } from '../i18n/locales';
+import { getGagVoiceLine, getReactionCopy, getUiText } from '../i18n/locales';
 import { drawItemIcon, ITEM_CATALOG } from '../items/ItemCatalog';
 import type {
+  ChaosPropId,
   CravingType,
   GameMode,
   HippoMood,
@@ -12,6 +13,7 @@ import type {
   ItemDefinition,
   ItemId,
   Language,
+  MicroEventKind,
   StageConfig,
   ThrownItem,
   TraySlot,
@@ -23,6 +25,15 @@ const FEVER_DURATION_SEC = 8.0;
 const TAIL_HAZARD_WINDOW_SEC = 1.6;
 const SCRUB_WINDOW_SEC = 2.5;
 const TRAP_HINT_DURATION_SEC = 5.0;
+const MICRO_EVENT_INTERVAL_SEC = 13.0;
+const MICRO_EVENT_DURATION_SEC = 6.5;
+const AUTO_SWALLOW_SEC = 4.6;
+const WIND_ACCEL_X = 340;
+const MICRO_EVENT_ROTATION: readonly MicroEventKind[] = [
+  'plover_bird',
+  'wind_gust',
+  'closeup_frenzy',
+];
 const SAVE_KEY = 'kaba_taro_save_v1';
 
 const ALL_MOODS: readonly HippoMood[] = [
@@ -168,6 +179,33 @@ export class GameEngine {
   private drag: DragState | null = null;
   private pendingTimeouts: number[] = [];
 
+  // Direction B: Eye-tracking dodge, cheek-stuffing, chaos props & toy hippo touch
+  private scaredDodgeOffset = 0;
+  private stuffedItems: ItemId[] = [];
+  private autoSwallowTimer = 0;
+  private watermelonEatCount = 0;
+  private chaosProps = new Set<ChaosPropId>();
+  private phoneBellyBuzzTimer = 5.5;
+  private nostrilTwitch = 0;
+  private nostrilGaspTimer = 0;
+  private nostrilPokeCount = 0;
+  private snoutPullPointerId: number | null = null;
+  private snoutPullStartX = 0;
+  private snoutPullStartY = 0;
+  private snoutStretchX = 0;
+  private snoutStretchY = 0;
+  private snoutStretchVx = 0;
+  private snoutStretchVy = 0;
+
+  // Direction C: 4th-wall screen squeegee wiping & 13s variety micro-events
+  private wipingPointerId: number | null = null;
+  private wipeSfxCooldown = 0;
+  private activeEvent: MicroEventKind = 'none';
+  private eventTimeLeft = 0;
+  private microEventCooldown = MICRO_EVENT_INTERVAL_SEC;
+  private nextMicroEventIdx = 0;
+  private windDir = 0;
+
   // Visual clock
   private time = 0;
   private titleMoodTimer = 2.6;
@@ -227,7 +265,8 @@ export class GameEngine {
 
   private get headX(): number {
     const safeLimit = this.isPortrait ? 136 : 240;
-    const clampedOffset = Math.max(-safeLimit, Math.min(safeLimit, this.headOffsetX));
+    const dodge = this.activeEvent === 'closeup_frenzy' ? 0 : this.scaredDodgeOffset;
+    const clampedOffset = Math.max(-safeLimit, Math.min(safeLimit, this.headOffsetX + dodge));
     return this.baseHeadX + clampedOffset;
   }
 
@@ -317,6 +356,8 @@ export class GameEngine {
         slot.conveyorOffset *= ratio;
       }
       this.drag = null;
+      this.wipingPointerId = null;
+      this.snoutPullPointerId = null;
     }
 
     this.dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
@@ -333,6 +374,8 @@ export class GameEngine {
     this.isPaused = paused;
     if (paused) {
       this.drag = null;
+      this.wipingPointerId = null;
+      this.snoutPullPointerId = null;
     }
     this.lastTimestamp = performance.now();
     this.pushHudSnapshot(true);
@@ -411,10 +454,35 @@ export class GameEngine {
     return def.isTrap || (def.id === 'tiny_seed' && this.craving !== 'tiny_diet');
   }
 
+  private resetComedyState(): void {
+    this.scaredDodgeOffset = 0;
+    this.stuffedItems = [];
+    this.autoSwallowTimer = 0;
+    this.watermelonEatCount = 0;
+    this.chaosProps.clear();
+    this.phoneBellyBuzzTimer = 5.5;
+    this.nostrilTwitch = 0;
+    this.nostrilGaspTimer = 0;
+    this.nostrilPokeCount = 0;
+    this.snoutPullPointerId = null;
+    this.snoutStretchX = 0;
+    this.snoutStretchY = 0;
+    this.snoutStretchVx = 0;
+    this.snoutStretchVy = 0;
+    this.wipingPointerId = null;
+    this.wipeSfxCooldown = 0;
+    this.activeEvent = 'none';
+    this.eventTimeLeft = 0;
+    this.microEventCooldown = MICRO_EVENT_INTERVAL_SEC;
+    this.windDir = 0;
+    this.effects.setWindEffect(0);
+  }
+
   private startGame(mode: GameMode, stageNumber?: number): void {
     this.sound.unlock();
     this.clearPendingTimeouts();
     this.effects.reset();
+    this.resetComedyState();
 
     this.mode = mode;
     this.stageNumber = stageNumber ?? 1;
@@ -491,6 +559,7 @@ export class GameEngine {
   private returnToTitle(): void {
     this.clearPendingTimeouts();
     this.effects.reset();
+    this.resetComedyState();
     this.sound.stopBgm();
     this.phase = 'title';
     this.isPaused = false;
@@ -674,6 +743,175 @@ export class GameEngine {
     return -1;
   }
 
+  private capturePointerSafely(pointerId: number): void {
+    if (this.canvas.setPointerCapture) {
+      try {
+        this.canvas.setPointerCapture(pointerId);
+      } catch {
+        // Ignore synthetic pointer events without active capture ID.
+      }
+    }
+  }
+
+  private performScreenWipe(x: number, y: number, isMove: boolean): void {
+    if (!this.effects.hasScreenMess()) return;
+    const wiped = this.effects.wipeScreenAt(x, y, this.logicalW, this.logicalH);
+    if ((isMove || wiped > 0) && this.wipeSfxCooldown <= 0) {
+      this.sound.playSfx('squeak_wipe');
+      this.wipeSfxCooldown = 0.18;
+    }
+    if (wiped > 0) {
+      const gained = this.addScore(30 * wiped);
+      this.effects.triggerParticles('sparkles', x, y);
+      this.spawnPop(`+${gained} ✨`, x, y - 18, '#38bdf8');
+      if (!this.effects.hasScreenMess()) {
+        this.sound.playSfx('sparkle');
+        this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'screen_clean'), 'hype');
+        const cleanMsg =
+          this.lang === 'zh'
+            ? '✨ 鏡頭抹乾淨晒!'
+            : this.lang === 'ja'
+              ? '✨ レンズピッカピカ!'
+              : '✨ LENS SQUEAKY CLEAN!';
+        this.spawnPop(cleanMsg, this.logicalW * 0.5, this.headY - 92, '#ffd60a');
+        this.pushHudSnapshot(true);
+      }
+    }
+  }
+
+  private spawnOutwardSpitItems(ids: readonly ItemId[], originX: number, originY: number): void {
+    const total = Math.max(1, ids.length);
+    for (let idx = 0; idx < ids.length; idx++) {
+      const def = ITEM_CATALOG[ids[idx]] ?? ITEM_CATALOG.watermelon;
+      const spread = total === 1 ? 0 : (idx / (total - 1) - 0.5) * 1.7;
+      const speed = 380 + (idx % 2) * 75;
+      this.thrownItems.push({
+        uid: this.nextUid++,
+        def,
+        x: originX + spread * 16,
+        y: originY,
+        vx: Math.sin(spread) * speed,
+        vy: -340 - Math.cos(spread) * 150,
+        scale: 0.96,
+        rotation: spread * 0.4,
+        vRot: (idx % 2 === 0 ? 1 : -1) * 13.5,
+        bounced: true,
+        consumed: false,
+      });
+    }
+  }
+
+  private handleNostrilPoke(px: number, py: number): void {
+    this.nostrilTwitch = 1.0;
+    this.nostrilPokeCount += 1;
+    if (this.nostrilPokeCount >= 2) {
+      this.triggerGiantSneeze(false);
+      return;
+    }
+    this.sound.playSfx('boing');
+    this.nostrilGaspTimer = 2.5;
+    this.mood = 'mouth_open';
+    this.moodTimer = 999;
+    const gaspText =
+      this.lang === 'zh'
+        ? '👃 痕呀…哈…!'
+        : this.lang === 'ja'
+          ? '👃 ムズムズ…ハッ…!'
+          : '👃 TICKLE... AH...!';
+    this.spawnPop(gaspText, px, py - 24, '#ffd60a');
+    this.pushHudSnapshot(true);
+  }
+
+  private triggerGiantSneeze(fromBirdPeck: boolean): void {
+    this.nostrilPokeCount = 0;
+    this.nostrilGaspTimer = 0;
+    this.nostrilTwitch = 1.0;
+
+    const hx = this.headX;
+    const hy = this.headY;
+
+    this.sound.playSfx('sneeze');
+    if (fromBirdPeck) {
+      this.sound.playSfx('audience_laugh');
+    }
+    this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'sneeze'), 'tsukkomi');
+    this.effects.addScreenSplatter('sneeze_snot', 0.48, 0.38);
+    this.effects.triggerScreenShake(15, 0.45);
+    this.effects.triggerParticles('water_splash', hx, hy - 10);
+
+    if (this.stuffedItems.length > 0) {
+      this.spawnOutwardSpitItems(this.stuffedItems, hx, hy + 20);
+      this.stuffedItems = [];
+      this.autoSwallowTimer = 0;
+    }
+
+    const gained = this.addScore(150);
+    this.bloodSweat = Math.max(0, this.bloodSweat - 8);
+    const sneezeLabel =
+      this.lang === 'zh'
+        ? `🤧 噴嚏大爆發! +${gained}`
+        : this.lang === 'ja'
+          ? `🤧 大クシャミ爆発! +${gained}`
+          : `🤧 GIANT SNEEZE! +${gained}`;
+    this.effects.triggerMangaImpact(sneezeLabel, 'tsukkomi', hx, hy - 76);
+    this.spawnPop(sneezeLabel, hx, hy - 106, '#a3e635');
+    this.telopMain = sneezeLabel;
+    this.setMood('balloon_shock', 1.1);
+    this.pushHudSnapshot(true);
+  }
+
+  private executeMegaGulp(manualSlap: boolean): void {
+    if (this.stuffedItems.length === 0) return;
+    const count = this.stuffedItems.length;
+    const manualMultTable: Record<number, number> = {
+      1: 1.0,
+      2: 1.5,
+      3: 2.1,
+      4: 3.0,
+    };
+    const mult = manualSlap ? (manualMultTable[count] ?? 3.0) : 0.8;
+
+    let stackBase = 0;
+    for (const id of this.stuffedItems) {
+      stackBase += Math.round((ITEM_CATALOG[id]?.baseScore ?? 180) * 0.65);
+    }
+
+    this.stuffedItems = [];
+    this.autoSwallowTimer = 0;
+
+    if (manualSlap) {
+      this.combo += 1;
+    }
+    const gained = this.addScore(Math.round(stackBase * mult));
+    this.satisfaction = Math.min(100, this.satisfaction + count * (manualSlap ? 4 : 2));
+    this.bloodSweat = Math.max(0, this.bloodSweat - count * (manualSlap ? 3 : 1));
+
+    const hx = this.headX;
+    const hy = this.headY;
+    this.sound.playSfx('mega_gulp');
+
+    if (count >= 2 && manualSlap) {
+      this.sound.playSfx('audience_laugh');
+      this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'mega_gulp'), 'hype');
+      this.effects.triggerParticles('sparkles', hx, hy + 16);
+      this.effects.triggerScreenShake(8 + count * 2, 0.35);
+      this.effects.triggerMangaImpact(`ゴクンッ!! ×${mult}`, 'fever', hx, hy - 78);
+      const gulpPop =
+        this.lang === 'zh'
+          ? `ゴクンッ!! 大吞 ×${mult} +${gained}`
+          : this.lang === 'ja'
+            ? `ゴクンッ!! 丸呑み ×${mult} +${gained}`
+            : `MEGA GULP ×${mult}! +${gained}`;
+      this.spawnPop(gulpPop, hx, hy - 108, '#ffd60a');
+      this.telopMain = gulpPop;
+    } else {
+      this.spawnPop(`+${gained}`, hx, hy - 96, '#2ecc71');
+    }
+
+    this.setMood('chewing_happy', this.activeEvent === 'closeup_frenzy' ? 0.42 : 0.95);
+    this.pushHudSnapshot(true);
+  }
+
   private handlePointerDown(e: PointerEvent): void {
     this.sound.unlock();
     if (this.phase !== 'playing' || this.isPaused) return;
@@ -681,25 +919,6 @@ export class GameEngine {
     const pt = this.getLogicalPoint(e.clientX, e.clientY);
     const hx = this.headX;
     const hy = this.headY;
-
-    // Check toothbrush rapid-click scrub bonus window
-    if (this.scrubTimer > 0) {
-      const dx = pt.x - hx;
-      const dy = pt.y - (hy + 12);
-      const scrubR = this.isPortrait ? 132 : 150;
-      if (dx * dx + dy * dy <= scrubR * scrubR) {
-        const gained = this.addScore(40);
-        this.satisfaction = Math.min(100, this.satisfaction + 1.5);
-        this.bloodSweat = Math.max(0, this.bloodSweat - 1.5);
-        this.effects.triggerParticles('sparkles', pt.x, pt.y);
-        this.spawnPop(`+${gained} ✨`, pt.x, pt.y - 20, '#ffd60a');
-        if (this.scrubSfxCooldown <= 0) {
-          this.sound.playSfx('sparkle');
-          this.scrubSfxCooldown = 0.16;
-        }
-        return;
-      }
-    }
 
     const hitIdx = this.hitTestTray(pt.x, pt.y);
     if (hitIdx >= 0) {
@@ -719,41 +938,122 @@ export class GameEngine {
         moved: false,
         pointerId: e.pointerId,
       };
-      if (this.canvas.setPointerCapture) {
-        try {
-          this.canvas.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore synthetic pointer events without active capture ID.
-        }
-      }
+      this.capturePointerSafely(e.pointerId);
       return;
     }
 
-    // Playful snout boop when clicking Kaba-taro casually outside scrub window
-    const dx = pt.x - hx;
-    const dy = pt.y - hy;
-    const boopR = this.isPortrait ? 82 : 95;
-    if (dx * dx + dy * dy <= boopR * boopR && this.mood === 'idle') {
-      this.setMood('mouth_open', 999);
+    // Upper stage interactions (4th-wall screen squeegee + direct toy hippo touch)
+    if (pt.y < this.beltTopY - 12) {
+      this.wipingPointerId = e.pointerId;
+      this.capturePointerSafely(e.pointerId);
+      if (this.effects.hasScreenMess()) {
+        this.performScreenWipe(pt.x, pt.y, false);
+      }
+
+      // 1. Toothbrush rapid-click scrub bonus window
+      if (this.scrubTimer > 0) {
+        const dx = pt.x - hx;
+        const dy = pt.y - (hy + 12);
+        const scrubR = this.isPortrait ? 132 : 150;
+        if (dx * dx + dy * dy <= scrubR * scrubR) {
+          const gained = this.addScore(40);
+          this.satisfaction = Math.min(100, this.satisfaction + 1.5);
+          this.bloodSweat = Math.max(0, this.bloodSweat - 1.5);
+          this.effects.triggerParticles('sparkles', pt.x, pt.y);
+          this.spawnPop(`+${gained} ✨`, pt.x, pt.y - 20, '#ffd60a');
+          if (this.scrubSfxCooldown <= 0) {
+            this.sound.playSfx('sparkle');
+            this.scrubSfxCooldown = 0.16;
+          }
+          return;
+        }
+      }
+
+      const state = this.getRenderState();
+
+      // 2. Nostril Poke -> pre-sneeze gasp on 1st poke, GIANT SNEEZE on 2nd poke!
+      if (this.mood !== 'tail_propeller') {
+        const nostril = this.hippo.getNostrilHitbox(state);
+        const nostrilR = nostril.radius + 10;
+        const hitLeft = Math.hypot(pt.x - nostril.leftX, pt.y - nostril.y) <= nostrilR;
+        const hitRight = Math.hypot(pt.x - nostril.rightX, pt.y - nostril.y) <= nostrilR;
+        if (hitLeft || hitRight) {
+          this.handleNostrilPoke(pt.x, pt.y);
+          return;
+        }
+
+        // 3. Chin / Bulging Cheek Slap -> MEGA GULP!
+        if (this.stuffedItems.length >= 1) {
+          const chin = this.hippo.getChinSlapZone(state);
+          if (Math.hypot(pt.x - chin.x, pt.y - chin.y) <= chin.radius + 12) {
+            this.executeMegaGulp(true);
+            return;
+          }
+        }
+
+        // 4. Squishy Rubber Snout Pull
+        const snout = this.hippo.getSnoutBounceZone(state);
+        if (Math.hypot(pt.x - snout.x, pt.y - snout.y) <= snout.radius * 1.2) {
+          this.snoutPullPointerId = e.pointerId;
+          this.snoutPullStartX = pt.x;
+          this.snoutPullStartY = pt.y;
+          this.snoutStretchVx = 0;
+          this.snoutStretchVy = 0;
+          if (this.mood === 'idle') {
+            this.setMood('mouth_open', 999);
+          }
+        }
+      }
     }
   }
 
   private handlePointerMove(e: PointerEvent): void {
-    if (!this.drag || e.pointerId !== this.drag.pointerId) return;
     if (this.isPaused) {
       this.drag = null;
+      this.wipingPointerId = null;
+      this.snoutPullPointerId = null;
       return;
     }
+
+    if (this.drag && e.pointerId === this.drag.pointerId) {
+      const pt = this.getLogicalPoint(e.clientX, e.clientY);
+      this.drag.currX = pt.x;
+      this.drag.currY = pt.y;
+      const dist = Math.hypot(pt.x - this.drag.startX, pt.y - this.drag.startY);
+      if (dist > 14) {
+        this.drag.moved = true;
+      }
+      return;
+    }
+
+    if (this.phase !== 'playing') return;
+    if (this.wipingPointerId !== e.pointerId && this.snoutPullPointerId !== e.pointerId) return;
+
     const pt = this.getLogicalPoint(e.clientX, e.clientY);
-    this.drag.currX = pt.x;
-    this.drag.currY = pt.y;
-    const dist = Math.hypot(pt.x - this.drag.startX, pt.y - this.drag.startY);
-    if (dist > 14) {
-      this.drag.moved = true;
+
+    if (this.wipingPointerId === e.pointerId && this.effects.hasScreenMess()) {
+      this.performScreenWipe(pt.x, pt.y, true);
+    }
+
+    if (this.snoutPullPointerId === e.pointerId) {
+      const dx = pt.x - this.snoutPullStartX;
+      const dy = pt.y - this.snoutPullStartY;
+      this.snoutStretchX = Math.max(-72, Math.min(72, dx * 0.65));
+      this.snoutStretchY = Math.max(-58, Math.min(58, dy * 0.65));
     }
   }
 
   private handlePointerUp(e: PointerEvent): void {
+    if (this.wipingPointerId === e.pointerId) {
+      this.wipingPointerId = null;
+    }
+    if (this.snoutPullPointerId === e.pointerId) {
+      this.snoutPullPointerId = null;
+      if (Math.hypot(this.snoutStretchX, this.snoutStretchY) > 10) {
+        this.sound.playSfx('boing');
+      }
+    }
+
     if (!this.drag || e.pointerId !== this.drag.pointerId) return;
     const d = this.drag;
     this.drag = null;
@@ -779,7 +1079,7 @@ export class GameEngine {
       this.sandboxHighlightTimer = 0;
       this.sandboxHighlightSlot = -1;
     }
-    slot.cooldown = 0.52;
+    slot.cooldown = this.activeEvent === 'closeup_frenzy' ? 0.12 : 0.52;
     this.refillSlot(slot);
   }
 
@@ -842,6 +1142,7 @@ export class GameEngine {
     const tDown = Math.sqrt((2 * hDown) / g);
     const flightTime = Math.max(0.28, tUp + tDown);
     const vx = (targetX - startX) / flightTime;
+    const windAx = this.activeEvent === 'wind_gust' ? this.windDir * WIND_ACCEL_X : 0;
 
     return {
       startX,
@@ -850,7 +1151,7 @@ export class GameEngine {
       vy,
       g,
       flightTime,
-      reticleX: startX + vx * flightTime,
+      reticleX: startX + vx * flightTime + 0.5 * windAx * flightTime * flightTime,
       reticleY: startY + vy * flightTime + 0.5 * g * flightTime * flightTime,
     };
   }
@@ -943,6 +1244,123 @@ export class GameEngine {
     });
   }
 
+  private handleChewableFoodCatch(
+    def: ItemDefinition,
+    perfectMult: number,
+    eventMult: number,
+  ): void {
+    const hx = this.headX;
+    const hy = this.headY;
+    const mouthX = hx;
+    const mouthY = hy + 20;
+
+    if (this.stuffedItems.length < 4) {
+      this.stuffedItems.push(def.id);
+      this.autoSwallowTimer = AUTO_SWALLOW_SEC;
+      this.combo += 1;
+
+      const biteScore = Math.round(def.baseScore * 0.45 * perfectMult * eventMult);
+      const gained = this.addScore(biteScore);
+      this.satisfaction = Math.min(100, this.satisfaction + def.satisfactionDelta);
+      this.bloodSweat = Math.max(0, this.bloodSweat + def.bloodSweatDelta);
+
+      if (def.id === 'watermelon') {
+        this.watermelonEatCount += 1;
+        if (this.watermelonEatCount >= 2) {
+          this.chaosProps.add('watermelon_helmet');
+        }
+      }
+      if (def.id === 'pumpkin' || def.id === 'cabbage') {
+        this.hasDirtyTeeth = true;
+        this.craving = 'toothbrush';
+        this.cravingTimer = 14;
+      }
+
+      this.sound.playSfx('chomp');
+      this.effects.triggerParticles(
+        def.id === 'watermelon' ? 'watermelon_juice' : 'sparkles',
+        mouthX,
+        mouthY,
+      );
+      const copy = getReactionCopy(this.lang, 'chewing_happy');
+      this.effects.triggerMangaImpact(copy.mangaFx, 'happy', hx + 16, hy - 70);
+
+      const count = this.stuffedItems.length;
+      const popLabel =
+        count >= 2
+          ? this.lang === 'zh'
+            ? `+${gained} (${count}/4 拍下巴吞!)`
+            : this.lang === 'ja'
+              ? `+${gained} (${count}/4 アゴ叩き!)`
+              : `+${gained} (${count}/4 TAP CHIN!)`
+          : `+${gained}`;
+      this.spawnPop(popLabel, hx, hy - 98, count >= 3 ? '#ffd60a' : '#2ecc71');
+
+      this.unlockMood('chewing_happy');
+      this.mood = 'mouth_open';
+      this.moodTimer = 999;
+      this.telopMain = copy.telop;
+      this.telopSub = copy.sub;
+      this.zookeeperLine = copy.zookeeper;
+      return;
+    }
+
+    // 5th item crammed before swallowing -> OVERSTUFF GATLING SPIT-OUT!!
+    const allFive: ItemId[] = [...this.stuffedItems, def.id];
+    this.stuffedItems = [];
+    this.autoSwallowTimer = 0;
+    if (!this.isFever) {
+      this.combo = 0;
+    }
+    this.bloodSweat = Math.min(100, this.bloodSweat + 14);
+
+    this.sound.playSfx('spit_gatling');
+    this.sound.speakGagVoice(
+      this.lang,
+      getGagVoiceLine(this.lang, 'overstuff_spit'),
+      'panic',
+    );
+    this.sound.playSfx('audience_laugh');
+
+    this.spawnOutwardSpitItems(allFive, mouthX, mouthY);
+    this.effects.triggerParticles('watermelon_juice', mouthX, mouthY);
+    this.effects.triggerScreenShake(16, 0.55);
+    this.effects.addScreenSplatter('melon_juice', 0.38, 0.42);
+    this.effects.addScreenSplatter('cabbage_leaf', 0.62, 0.48);
+
+    const spitText =
+      this.lang === 'zh'
+        ? '塞爆機關槍噴射!!'
+        : this.lang === 'ja'
+          ? '詰めすぎガトリング噴射!!'
+          : 'OVERSTUFF GATLING SPIT!!';
+    this.effects.triggerMangaImpact(spitText, 'tsukkomi', hx, hy - 74);
+    this.spawnPop(spitText, hx, hy - 104, '#ff9f1c');
+    this.setMood('balloon_shock', 1.2);
+    this.telopMain = spitText;
+  }
+
+  private awardPrankJackpot(hx: number, hy: number): void {
+    this.stuffedItems = [];
+    this.autoSwallowTimer = 0;
+    this.combo += 1;
+    this.successfulThrows += 1;
+    const gained = this.addScore(220);
+    this.bloodSweat = Math.min(100, this.bloodSweat + 16);
+    this.satisfaction = Math.min(100, this.satisfaction + 4);
+
+    this.sound.playSfx('audience_laugh');
+    this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'prank_hit'), 'hype');
+
+    const prankText =
+      this.lang === 'zh'
+        ? `🔥 整蠱神回! +${gained}`
+        : this.lang === 'ja'
+          ? `🔥 ドッキリ神回! +${gained}`
+          : `🔥 PRANK JACKPOT! +${gained}`;
+    this.spawnPop(prankText, hx, hy - 108, '#ffd60a');
+  }
+
   private handleItemConsumption(item: ThrownItem, isPerfect: boolean): void {
     const def = item.def;
     const sandbox = this.mode === 'sandbox';
@@ -956,9 +1374,21 @@ export class GameEngine {
 
     const isPositiveFood = !this.isTrapForCurrentState(def);
     const perfectMult = isPerfect && isPositiveFood ? 1.5 : 1.0;
+    const eventMult = this.activeEvent === 'plover_bird' && isPositiveFood ? 1.5 : 1.0;
 
     if (isPositiveFood) {
       this.successfulThrows += 1;
+    }
+
+    if (this.activeEvent === 'wind_gust' && def.id !== 'rock') {
+      const windGained = this.addScore(200);
+      const windLabel =
+        this.lang === 'zh'
+          ? `🌪️ 逆風神投! +${windGained}`
+          : this.lang === 'ja'
+            ? `🌪️ 逆風神ショット! +${windGained}`
+            : `🌪️ WIND SNIPE! +${windGained}`;
+      this.spawnPop(windLabel, hx, hy - (this.isPortrait ? 148 : 154), '#38bdf8');
     }
 
     if (isPerfect && isPositiveFood) {
@@ -973,12 +1403,14 @@ export class GameEngine {
         this.combo += 1;
         this.craving = 'big_food';
         this.cravingTimer = 11;
-        const gained = this.addScore(Math.round(1000 * perfectMult));
+        const gained = this.addScore(Math.round(1000 * perfectMult * eventMult));
         this.bloodSweat = Math.max(0, this.bloodSweat - 38);
         this.satisfaction = Math.min(100, this.satisfaction + 26);
 
         const copy = getReactionCopy(this.lang, 'tiny_seed_stare', { isDietBonus: true });
         this.sound.playSfx('hyoshigi');
+        this.sound.playSfx('audience_laugh');
+        this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'diet_bonus'), 'hype');
         this.schedule(180, () => this.sound.playSfx('sparkle'));
         this.effects.triggerFreezeZoom(0.55, hx, hy);
         this.effects.triggerParticles('sparkles', mouthX, mouthY);
@@ -995,43 +1427,78 @@ export class GameEngine {
         return;
       }
 
-      // Classic "Tiny Seed For My Hippo" Kabuki gag
+      // Ultimate 1mm Tiny Seed Record-Scratch Awkward Crow Silence & Lens Spit-Back!
       this.tinySeedStreak += 1;
+      const streakCount = this.tinySeedStreak;
+      const willEruptRage = streakCount >= 3;
+      if (willEruptRage) {
+        this.tinySeedStreak = 0;
+      }
       this.combo = 0;
-      this.sound.playSfx('hyoshigi');
-      this.schedule(220, () => this.sound.playSfx('chin'));
-      this.effects.triggerFreezeZoom(0.65, hx, hy);
-      this.effects.triggerHarisenSlap(hx + 60, hy - 8);
-      this.effects.triggerScreenShake(7, 0.35);
 
+      // 1. Record Scratch & Dead BGM Silence!
+      this.sound.pauseBgmForGag(1.8, true);
+
+      // 2. Schedule 260ms: Awkward Crow Caw (カァー…)!
+      this.schedule(260, () => {
+        if (this.phase !== 'playing') return;
+        this.sound.playSfx('crow_caw');
+        this.spawnPop('カァー… 🐦‍⬛', this.headX + 74, this.headY - 88, '#cbd5e1');
+      });
+
+      // 3. Freeze-zoom (0.85s) on tiny_seed_stare deadpan side-eye!
+      this.effects.triggerFreezeZoom(0.85, hx, hy);
       const pity = this.addScore(def.baseScore);
       this.spawnPop(`+${pity}`, hx + 62, hy - 56, '#94a3b8');
 
-      if (this.tinySeedStreak >= 3) {
-        const streakCount = this.tinySeedStreak;
-        this.bloodSweat = 100;
-        if (!sandbox) {
-          this.satisfaction = Math.max(0, this.satisfaction - 18);
-        }
-        this.effects.triggerParticles('blood_sweat', hx, hy - 28);
-        this.effects.triggerScreenShake(15, 0.55);
-        const copy = getReactionCopy(this.lang, 'vacuum_inhale', { tinySeedStreak: streakCount });
-        this.effects.triggerMangaImpact(copy.mangaFx, 'danger', hx, hy - 75);
-        this.setMood('vacuum_inhale', 2.0, { tinySeedStreak: streakCount });
-        this.tinySeedStreak = 0;
-        this.vacuumBloodResetPending = true;
-      } else {
-        this.bloodSweat = Math.min(100, this.bloodSweat + def.bloodSweatDelta + this.tinySeedStreak * 12);
-        if (!sandbox) {
-          this.satisfaction = Math.max(0, this.satisfaction + def.satisfactionDelta);
-        }
-        this.effects.triggerParticles('blood_sweat', hx, hy - 36);
-        const copy = getReactionCopy(this.lang, 'tiny_seed_stare', {
-          tinySeedStreak: this.tinySeedStreak,
-        });
-        this.effects.triggerMangaImpact(copy.mangaFx, 'void', hx, hy - 72);
-        this.setMood('tiny_seed_stare', 1.9, { tinySeedStreak: this.tinySeedStreak });
+      this.bloodSweat = Math.min(100, this.bloodSweat + def.bloodSweatDelta + streakCount * 12);
+      if (!sandbox) {
+        this.satisfaction = Math.max(0, this.satisfaction + def.satisfactionDelta);
       }
+      this.effects.triggerParticles('blood_sweat', hx, hy - 36);
+      const stareCopy = getReactionCopy(this.lang, 'tiny_seed_stare', {
+        tinySeedStreak: streakCount,
+      });
+      this.effects.triggerMangaImpact(stareCopy.mangaFx, 'void', hx, hy - 72);
+      this.setMood('tiny_seed_stare', willEruptRage ? 0.9 : 2.1, {
+        tinySeedStreak: streakCount,
+      });
+
+      // 4. Schedule 780ms: The Spit-Back Punchline onto camera glass (+ 3-seed vacuum rage)!
+      this.schedule(780, () => {
+        if (this.phase !== 'playing') return;
+        this.sound.playSfx('hyoshigi');
+        this.sound.speakGagVoice(
+          this.lang,
+          getGagVoiceLine(this.lang, 'tiny_seed'),
+          'tsukkomi',
+        );
+        this.sound.playSfx('audience_laugh');
+        this.effects.triggerHarisenSlap(this.headX + 60, this.headY - 8);
+        this.effects.triggerScreenShake(9, 0.35);
+        this.effects.addScreenSplatter('seed_crack', 0.5 + (Math.random() - 0.5) * 0.16, 0.42);
+
+        if (willEruptRage) {
+          this.bloodSweat = 100;
+          if (!sandbox) {
+            this.satisfaction = Math.max(0, this.satisfaction - 18);
+          }
+          this.effects.triggerParticles('blood_sweat', this.headX, this.headY - 28);
+          this.effects.triggerScreenShake(15, 0.55);
+          const rageCopy = getReactionCopy(this.lang, 'vacuum_inhale', {
+            tinySeedStreak: streakCount,
+          });
+          this.effects.triggerMangaImpact(
+            rageCopy.mangaFx,
+            'danger',
+            this.headX,
+            this.headY - 75,
+          );
+          this.setMood('vacuum_inhale', 2.0, { tinySeedStreak: streakCount });
+          this.vacuumBloodResetPending = true;
+        }
+        this.pushHudSnapshot(true);
+      });
       return;
     }
 
@@ -1039,63 +1506,31 @@ export class GameEngine {
     this.tinySeedStreak = 0;
 
     switch (def.id) {
-      case 'watermelon': {
-        this.combo += 1;
-        const gained = this.addScore(Math.round(def.baseScore * perfectMult));
-        this.satisfaction = Math.min(100, this.satisfaction + def.satisfactionDelta);
-        this.bloodSweat = Math.max(0, this.bloodSweat + def.bloodSweatDelta);
-        this.sound.playSfx('chomp');
-        this.effects.triggerParticles('watermelon_juice', mouthX, mouthY);
-        const copy = getReactionCopy(this.lang, 'chewing_happy');
-        this.effects.triggerMangaImpact(copy.mangaFx, 'happy', hx + 18, hy - 72);
-        this.spawnPop(`+${gained}`, hx, hy - 98, '#2ecc71');
-        this.setMood('chewing_happy', 1.25);
-        break;
-      }
-
+      case 'watermelon':
       case 'cabbage':
-      case 'pumpkin': {
-        this.combo += 1;
-        const gained = this.addScore(Math.round(def.baseScore * perfectMult));
-        this.satisfaction = Math.min(100, this.satisfaction + def.satisfactionDelta);
-        this.bloodSweat = Math.max(0, this.bloodSweat + def.bloodSweatDelta);
-        this.hasDirtyTeeth = true;
-        this.craving = 'toothbrush';
-        this.cravingTimer = 14;
-        this.sound.playSfx('chomp');
-        this.effects.triggerParticles('sparkles', mouthX, mouthY);
-        const copy = getReactionCopy(this.lang, 'chewing_happy');
-        this.effects.triggerMangaImpact(copy.mangaFx, 'happy', hx, hy - 68);
-        this.spawnPop(`+${gained}`, hx, hy - 98, '#ff9f1c');
-        this.setMood('chewing_happy', 1.3);
-        break;
-      }
-
+      case 'pumpkin':
       case 'onigiri': {
-        this.combo += 1;
-        const gained = this.addScore(Math.round(def.baseScore * perfectMult));
-        this.satisfaction = Math.min(100, this.satisfaction + def.satisfactionDelta);
-        this.bloodSweat = Math.max(0, this.bloodSweat + def.bloodSweatDelta);
-        this.sound.playSfx('chomp');
-        this.effects.triggerParticles('sparkles', mouthX, mouthY);
-        const copy = getReactionCopy(this.lang, 'chewing_happy');
-        this.effects.triggerMangaImpact(copy.mangaFx, 'happy', hx, hy - 68);
-        this.spawnPop(`+${gained}`, hx, hy - 98, '#2ecc71');
-        this.setMood('chewing_happy', 1.35);
+        this.handleChewableFoodCatch(def, perfectMult, eventMult);
         break;
       }
 
       case 'toothbrush': {
-        const wasDirty = this.hasDirtyTeeth;
+        const wasDirty = this.hasDirtyTeeth || this.chaosProps.has('soot_snout');
         this.hasDirtyTeeth = false;
+        this.chaosProps.delete('soot_snout');
         if (this.craving === 'toothbrush') {
           this.craving = 'big_food';
           this.cravingTimer = 12;
         }
         this.combo += 1;
         this.scrubTimer = SCRUB_WINDOW_SEC;
-        const gained = this.addScore(Math.round((def.baseScore + (wasDirty ? 250 : 60)) * perfectMult));
-        this.satisfaction = Math.min(100, this.satisfaction + def.satisfactionDelta + (wasDirty ? 8 : 0));
+        const gained = this.addScore(
+          Math.round((def.baseScore + (wasDirty ? 250 : 60)) * perfectMult * eventMult),
+        );
+        this.satisfaction = Math.min(
+          100,
+          this.satisfaction + def.satisfactionDelta + (wasDirty ? 8 : 0),
+        );
         this.bloodSweat = Math.max(0, this.bloodSweat + def.bloodSweatDelta);
         this.sound.playSfx('sparkle');
         this.effects.triggerParticles('sparkles', mouthX, mouthY);
@@ -1107,57 +1542,55 @@ export class GameEngine {
       }
 
       case 'wasabi': {
-        if (!this.isFever) this.combo = 0;
-        this.bloodSweat = Math.min(100, this.bloodSweat + def.bloodSweatDelta);
-        if (!sandbox) {
-          this.satisfaction = Math.max(0, this.satisfaction + def.satisfactionDelta);
-        }
+        this.chaosProps.add('soot_snout');
+        this.awardPrankJackpot(hx, hy);
         this.sound.playSfx('fire');
+        this.schedule(420, () => {
+          if (this.phase === 'playing') {
+            this.sound.speakGagVoice(
+              this.lang,
+              getGagVoiceLine(this.lang, 'spicy_fire'),
+              'panic',
+            );
+          }
+        });
         this.effects.triggerParticles('fire', mouthX, mouthY - 14);
         this.effects.triggerParticles('blood_sweat', mouthX, mouthY - 40);
         this.effects.triggerScreenShake(12, 0.45);
         const copy = getReactionCopy(this.lang, 'spicy_fire');
         this.effects.triggerMangaImpact(copy.mangaFx, 'danger', hx, hy - 72);
-        this.spawnPop('🔥', hx + 54, hy - 82, '#ff4136');
         this.setMood('spicy_fire', 1.75);
         break;
       }
 
       case 'lemon': {
-        if (!this.isFever) this.combo = 0;
-        this.bloodSweat = Math.min(100, this.bloodSweat + def.bloodSweatDelta);
-        if (!sandbox) {
-          this.satisfaction = Math.max(0, this.satisfaction + def.satisfactionDelta);
-        }
+        this.awardPrankJackpot(hx, hy);
         this.sound.playSfx('sour');
+        this.schedule(420, () => {
+          if (this.phase === 'playing') {
+            this.sound.speakGagVoice(
+              this.lang,
+              getGagVoiceLine(this.lang, 'sour_pucker'),
+              'tsukkomi',
+            );
+          }
+        });
         this.effects.triggerScreenShake(9, 0.4);
         const copy = getReactionCopy(this.lang, 'sour_pucker');
         this.effects.triggerMangaImpact(copy.mangaFx, 'tsukkomi', hx, hy - 70);
-        this.spawnPop('🍋!', hx + 50, hy - 80, '#ffd60a');
         this.setMood('sour_pucker', 1.65);
         break;
       }
 
       case 'smartphone': {
+        this.chaosProps.add('glowing_phone_belly');
+        this.phoneBellyBuzzTimer = 5.5;
+        this.awardPrankJackpot(hx, hy);
         this.sound.playSfx('phone_panic');
         this.effects.triggerParticles('likes_6k', mouthX, mouthY - 22);
         this.effects.triggerScreenShake(8, 0.35);
         const copy = getReactionCopy(this.lang, 'phone_burp');
-        if (this.isFever) {
-          const gained = this.addScore(200);
-          this.effects.triggerMangaImpact(copy.mangaFx, 'fever', hx, hy - 72);
-          this.spawnPop(`+${gained} 6K!`, hx, hy - 102, '#ffd60a');
-        } else {
-          this.combo = 0;
-          this.bloodSweat = Math.min(100, this.bloodSweat + def.bloodSweatDelta);
-          if (!sandbox) {
-            const penalty = def.baseScore < 0 ? def.baseScore : -150;
-            this.score = Math.max(0, this.score + penalty);
-            this.satisfaction = Math.max(0, this.satisfaction + def.satisfactionDelta);
-          }
-          this.effects.triggerMangaImpact(copy.mangaFx, 'danger', hx, hy - 72);
-          this.spawnPop('PR CRISIS!', hx, hy - 102, '#ff4136');
-        }
+        this.effects.triggerMangaImpact(copy.mangaFx, 'fever', hx, hy - 72);
         this.setMood('phone_burp', 1.9);
         break;
       }
@@ -1168,40 +1601,41 @@ export class GameEngine {
         item.vx = (Math.random() < 0.5 ? -1 : 1) * (180 + Math.random() * 140);
         item.vy = -340;
         item.vRot = 12;
+        this.stuffedItems = [];
+        this.autoSwallowTimer = 0;
+        this.chaosProps.add('head_bump_bandage');
         if (!this.isFever) this.combo = 0;
         this.bloodSweat = Math.min(100, this.bloodSweat + def.bloodSweatDelta);
         if (!sandbox) {
-          this.satisfaction = Math.max(0, this.satisfaction + def.satisfactionDelta);
+          this.score = Math.max(0, this.score - 80);
+          this.satisfaction = Math.max(0, this.satisfaction - 10);
         }
         this.sound.playSfx('bonk');
+        this.sound.pauseBgmForGag(0.85, false);
+        this.sound.playSfx('audience_gasp');
         this.effects.triggerHarisenSlap(hx - 52, hy - 5);
         this.effects.triggerScreenShake(18, 0.55);
         const copy = getReactionCopy(this.lang, 'rock_bonk');
         this.effects.triggerMangaImpact(copy.mangaFx, 'tsukkomi', hx, hy - 76);
-        this.spawnPop('BONK!', hx, hy - 105, '#ff4136');
+        this.spawnPop(sandbox ? 'BONK!' : 'BONK! -80', hx, hy - 105, '#ff4136');
         this.setMood('rock_bonk', 1.65);
         break;
       }
 
       case 'balloon': {
-        if (!this.isFever) this.combo = 0;
-        this.bloodSweat = Math.min(100, this.bloodSweat + def.bloodSweatDelta);
-        if (!sandbox) {
-          this.satisfaction = Math.max(0, this.satisfaction + def.satisfactionDelta);
-        }
+        this.awardPrankJackpot(hx, hy);
         this.sound.playSfx('pop');
         this.effects.triggerParticles('sparkles', mouthX, mouthY + 8);
         this.effects.triggerScreenShake(11, 0.35);
         const copy = getReactionCopy(this.lang, 'balloon_shock');
         this.effects.triggerMangaImpact(copy.mangaFx, 'tsukkomi', hx, hy - 72);
-        this.spawnPop('POP!', hx, hy - 102, '#ff4136');
         this.setMood('balloon_shock', 1.5);
         break;
       }
 
       case 'golden_melon': {
         this.combo += 1;
-        const gained = this.addScore(Math.round(def.baseScore * perfectMult));
+        const gained = this.addScore(Math.round(def.baseScore * perfectMult * eventMult));
         this.satisfaction = Math.min(100, this.satisfaction + def.satisfactionDelta);
         this.bloodSweat = Math.max(0, this.bloodSweat - 32);
         this.isFever = true;
@@ -1209,6 +1643,7 @@ export class GameEngine {
         this.tailHazardActive = false;
         this.tailHazardTimer = 0;
         this.tailHazardProgress = 0;
+        this.endMicroEvent();
         this.sound.playSfx('fever');
         this.sound.startBgm('fever');
         this.effects.triggerParticles('sparkles', mouthX, mouthY);
@@ -1228,8 +1663,32 @@ export class GameEngine {
     }
   }
 
+  private isScaredEvasionActive(): boolean {
+    if (
+      this.isFever ||
+      this.activeEvent === 'closeup_frenzy' ||
+      this.stuffedItems.length > 0 ||
+      this.nostrilGaspTimer > 0
+    ) {
+      return false;
+    }
+    const dragDef = this.drag ? this.traySlots[this.drag.slotIndex]?.def : undefined;
+    if (dragDef?.isTrap) return true;
+    return this.thrownItems.some((it) => !it.bounced && !it.consumed && it.def.isTrap);
+  }
+
   private getRenderState(): HippoRenderState {
-    const draggedDef = this.drag?.moved ? this.traySlots[this.drag.slotIndex]?.def : undefined;
+    const dragSlotDef = this.drag ? this.traySlots[this.drag.slotIndex]?.def : undefined;
+    const movedSlotDef = this.drag?.moved ? dragSlotDef : undefined;
+    const incomingTrap = !this.drag
+      ? this.thrownItems.find((it) => !it.bounced && !it.consumed && it.def.isTrap)
+      : undefined;
+
+    const isTrackingPointer = Boolean(this.drag || incomingTrap);
+    const eyeTargetX = this.drag ? this.drag.currX : incomingTrap ? incomingTrap.x : undefined;
+    const eyeTargetY = this.drag ? this.drag.currY : incomingTrap ? incomingTrap.y : undefined;
+    const isScaredOfPointer = this.drag ? Boolean(dragSlotDef?.isTrap) : Boolean(incomingTrap);
+
     return {
       mood: this.mood,
       moodTimer: this.moodTimer,
@@ -1246,7 +1705,19 @@ export class GameEngine {
       tinySeedStreak: this.tinySeedStreak,
       time: this.time,
       isPortrait: this.isPortrait,
-      aimingTrap: Boolean(this.drag?.moved && this.isTrapForCurrentState(draggedDef)),
+      aimingTrap: Boolean(this.drag?.moved && this.isTrapForCurrentState(movedSlotDef)),
+      eyeTargetX,
+      eyeTargetY,
+      isTrackingPointer,
+      isScaredOfPointer,
+      stuffedItems: [...this.stuffedItems],
+      cheekStuffLevel: this.stuffedItems.length,
+      snoutStretchX: this.snoutStretchX,
+      snoutStretchY: this.snoutStretchY,
+      nostrilTwitch: this.nostrilTwitch,
+      chaosProps: Array.from(this.chaosProps),
+      activeEvent: this.activeEvent,
+      windDir: this.windDir,
     };
   }
 
@@ -1275,6 +1746,10 @@ export class GameEngine {
       zookeeperLine: this.zookeeperLine,
       muted: this.sound.isMuted(),
       unlockedMoods: Array.from(this.unlockedMoods),
+      activeEvent: this.activeEvent,
+      eventTimeLeft: Math.max(0, this.eventTimeLeft),
+      stuffedCount: this.stuffedItems.length,
+      hasScreenMess: this.effects.hasScreenMess(),
     };
   }
 
@@ -1298,13 +1773,76 @@ export class GameEngine {
     this.rafId = requestAnimationFrame((nextTs) => this.loop(nextTs));
   }
 
+  private startNextMicroEvent(): void {
+    const chosen = MICRO_EVENT_ROTATION[this.nextMicroEventIdx % MICRO_EVENT_ROTATION.length];
+    this.nextMicroEventIdx += 1;
+    this.activeEvent = chosen;
+    this.eventTimeLeft = MICRO_EVENT_DURATION_SEC;
+    this.microEventCooldown = MICRO_EVENT_INTERVAL_SEC;
+
+    if (chosen === 'plover_bird') {
+      this.windDir = 0;
+      this.effects.setWindEffect(0);
+      this.sound.playSfx('sparkle');
+      const msg =
+        this.lang === 'zh'
+          ? '🐦 牙醫小鳥登場! 餵食 ×1.5!'
+          : this.lang === 'ja'
+            ? '🐦 歯医者ドリ登場! スコア ×1.5!'
+            : '🐦 PLOVER BIRD! FOOD ×1.5!';
+      this.spawnPop(msg, this.headX, this.headY - 116, '#ffd60a');
+      this.telopMain = msg;
+    } else if (chosen === 'wind_gust') {
+      this.windDir = Math.random() < 0.5 ? -1 : 1;
+      this.effects.setWindEffect(this.windDir);
+      this.sound.playSfx('boing');
+      const arrow = this.windDir > 0 ? '➡️' : '⬅️';
+      const msg =
+        this.lang === 'zh'
+          ? `🌪️ 妖風突襲 ${arrow} 逆風神投 +200!`
+          : this.lang === 'ja'
+            ? `🌪️ 強風注意 ${arrow} 逆風神ショット +200!`
+            : `🌪️ WIND GUST ${arrow} +200 BONUS!`;
+      this.spawnPop(msg, this.headX, this.headY - 116, '#38bdf8');
+      this.telopMain = msg;
+    } else if (chosen === 'closeup_frenzy') {
+      this.windDir = 0;
+      this.effects.setWindEffect(0);
+      this.mood = 'mouth_open';
+      this.moodTimer = 999;
+      for (const s of this.traySlots) {
+        s.cooldown = Math.min(s.cooldown, 0.12);
+      }
+      this.sound.playSfx('hyoshigi');
+      const msg =
+        this.lang === 'zh'
+          ? '🎥 特寫狂食! 連塞4舊拍下巴吞!'
+          : this.lang === 'ja'
+            ? '🎥 ドアップ爆食い! 4連続詰め込め!'
+            : '🎥 CLOSE-UP FRENZY! STUFF 4 & SLAP CHIN!';
+      this.effects.triggerMangaImpact(msg, 'fever', this.headX, this.headY - 82);
+      this.telopMain = msg;
+    }
+    this.pushHudSnapshot(true);
+  }
+
+  private endMicroEvent(): void {
+    if (this.activeEvent === 'none' && this.windDir === 0) return;
+    this.activeEvent = 'none';
+    this.eventTimeLeft = 0;
+    this.windDir = 0;
+    this.effects.setWindEffect(0);
+    this.microEventCooldown = MICRO_EVENT_INTERVAL_SEC;
+    this.pushHudSnapshot(true);
+  }
+
   private update(dt: number): void {
     if (this.isPaused) return;
 
     this.time += dt;
     this.effects.update(dt);
 
-    // Update bounce & hint timers
+    // Update bounce, wipe & nostril timers
     for (let i = 0; i < 3; i++) {
       if (this.slotBounceTimers[i] > 0) {
         this.slotBounceTimers[i] = Math.max(0, this.slotBounceTimers[i] - dt);
@@ -1317,6 +1855,42 @@ export class GameEngine {
     if (this.sandboxHighlightTimer > 0) {
       this.sandboxHighlightTimer = Math.max(0, this.sandboxHighlightTimer - dt);
       if (this.sandboxHighlightTimer <= 0) this.sandboxHighlightSlot = -1;
+    }
+    if (this.wipeSfxCooldown > 0) {
+      this.wipeSfxCooldown = Math.max(0, this.wipeSfxCooldown - dt);
+    }
+    if (this.nostrilTwitch > 0) {
+      this.nostrilTwitch = Math.max(0, this.nostrilTwitch - dt * 2.2);
+    }
+    if (this.nostrilGaspTimer > 0) {
+      this.nostrilGaspTimer = Math.max(0, this.nostrilGaspTimer - dt);
+    }
+
+    // Spring snap-back oscillation for squishy rubber snout pull
+    if (
+      this.snoutPullPointerId === null &&
+      (Math.abs(this.snoutStretchX) > 0.1 ||
+        Math.abs(this.snoutStretchY) > 0.1 ||
+        Math.abs(this.snoutStretchVx) > 0.5 ||
+        Math.abs(this.snoutStretchVy) > 0.5)
+    ) {
+      const k = 260;
+      const damp = 14;
+      this.snoutStretchVx += (-k * this.snoutStretchX - damp * this.snoutStretchVx) * dt;
+      this.snoutStretchVy += (-k * this.snoutStretchY - damp * this.snoutStretchVy) * dt;
+      this.snoutStretchX += this.snoutStretchVx * dt;
+      this.snoutStretchY += this.snoutStretchVy * dt;
+      if (
+        Math.abs(this.snoutStretchX) < 0.15 &&
+        Math.abs(this.snoutStretchY) < 0.15 &&
+        Math.abs(this.snoutStretchVx) < 1 &&
+        Math.abs(this.snoutStretchVy) < 1
+      ) {
+        this.snoutStretchX = 0;
+        this.snoutStretchY = 0;
+        this.snoutStretchVx = 0;
+        this.snoutStretchVy = 0;
+      }
     }
 
     // Update floating pops even during brief dramatic freezes
@@ -1354,8 +1928,19 @@ export class GameEngine {
 
     this.elapsedModeSec += dt;
 
-    // Smooth swimming / bobbing along the railing
-    if (this.mode === 'sandbox') {
+    // Scared dodge offset while player aims a trap card without baiting Kaba-taro
+    const dragSlotDef = this.drag ? this.traySlots[this.drag.slotIndex]?.def : undefined;
+    if (dragSlotDef?.isTrap && this.isScaredEvasionActive()) {
+      this.scaredDodgeOffset = Math.sin(this.time * 9) * 32;
+    } else if (Math.abs(this.scaredDodgeOffset) > 0.1) {
+      this.scaredDodgeOffset += (0 - this.scaredDodgeOffset) * Math.min(1, dt * 8);
+      if (Math.abs(this.scaredDodgeOffset) < 0.15) this.scaredDodgeOffset = 0;
+    }
+
+    // Smooth swimming / bobbing along the railing (locked centered during closeup_frenzy!)
+    if (this.activeEvent === 'closeup_frenzy') {
+      this.headOffsetX += (0 - this.headOffsetX) * Math.min(1, dt * 10);
+    } else if (this.mode === 'sandbox') {
       this.headOffsetX = Math.sin(this.time * 0.85) * 18;
     } else if (this.mood !== 'tail_propeller') {
       const amp = this.stageConfig.hippoMoveAmp * (this.isPortrait ? 0.56 : 1.0);
@@ -1412,6 +1997,24 @@ export class GameEngine {
     if (this.scrubTimer > 0) this.scrubTimer = Math.max(0, this.scrubTimer - dt);
     if (this.scrubSfxCooldown > 0) this.scrubSfxCooldown = Math.max(0, this.scrubSfxCooldown - dt);
 
+    // Cheek-stuffing auto-swallow countdown
+    if (this.stuffedItems.length > 0 && !this.tailHazardActive) {
+      this.autoSwallowTimer -= dt;
+      if (this.autoSwallowTimer <= 0) {
+        this.executeMegaGulp(false);
+      }
+    }
+
+    // Persistent glowing phone belly buzzes viral +6K bubble every 5.5s
+    if (this.chaosProps.has('glowing_phone_belly')) {
+      this.phoneBellyBuzzTimer -= dt;
+      if (this.phoneBellyBuzzTimer <= 0) {
+        this.phoneBellyBuzzTimer = 5.5;
+        this.effects.triggerParticles('likes_6k', this.headX, this.headY + 86);
+        this.spawnPop('📱 +6K!', this.headX, this.headY + 54, '#38bdf8');
+      }
+    }
+
     // Fever countdown
     if (this.isFever) {
       this.feverTimeLeft -= dt;
@@ -1419,6 +2022,25 @@ export class GameEngine {
         this.isFever = false;
         this.feverTimeLeft = 0;
         this.sound.startBgm('zoo');
+      }
+    }
+
+    // 13-Second Escalating Micro-Events in Variety & Endless modes
+    if (this.mode === 'variety' || this.mode === 'endless') {
+      if (this.activeEvent !== 'none') {
+        if (this.isFever || this.tailHazardActive) {
+          this.endMicroEvent();
+        } else {
+          this.eventTimeLeft -= dt;
+          if (this.eventTimeLeft <= 0) {
+            this.endMicroEvent();
+          }
+        }
+      } else if (!this.isFever && !this.tailHazardActive) {
+        this.microEventCooldown -= dt;
+        if (this.microEventCooldown <= 0) {
+          this.startNextMicroEvent();
+        }
       }
     }
 
@@ -1460,7 +2082,7 @@ export class GameEngine {
           Math.min(1, 1 - this.tailHazardTimer / TAIL_HAZARD_WINDOW_SEC),
         );
         if (this.tailHazardTimer <= 0) {
-          // Missed umbrella! Mud mosaic censorship splatter!
+          // Missed umbrella! Mud mosaic censorship + 2 4th-wall mud splatters on glass!
           this.tailHazardActive = false;
           this.tailHazardTimer = 0;
           this.tailHazardProgress = 0;
@@ -1468,7 +2090,15 @@ export class GameEngine {
           this.satisfaction = Math.max(0, this.satisfaction - 16);
           this.bloodSweat = Math.min(100, this.bloodSweat + 20);
           this.sound.playSfx('splat');
+          this.sound.playSfx('audience_gasp');
+          this.sound.speakGagVoice(
+            this.lang,
+            getGagVoiceLine(this.lang, 'screen_dirty'),
+            'panic',
+          );
           this.effects.triggerParticles('mud_mosaic', this.logicalW / 2, this.logicalH / 2);
+          this.effects.addScreenSplatter('mud_blob', 0.36, 0.45);
+          this.effects.addScreenSplatter('mud_blob', 0.64, 0.52);
           this.effects.triggerScreenShake(16, 0.55);
           this.mood = 'mouth_open';
           this.moodTimer = 0;
@@ -1477,11 +2107,17 @@ export class GameEngine {
       } else {
         this.tailHazardCooldown -= dt;
         if (this.tailHazardCooldown <= 0) {
+          this.endMicroEvent();
           this.tailHazardActive = true;
           this.tailHazardTimer = TAIL_HAZARD_WINDOW_SEC;
           this.tailHazardProgress = 0;
           this.umbrellaActive = false;
           this.sound.playSfx('siren');
+          this.sound.speakGagVoice(
+            this.lang,
+            getGagVoiceLine(this.lang, 'tail_alert'),
+            'panic',
+          );
           this.setMood('tail_propeller', TAIL_HAZARD_WINDOW_SEC + 0.15);
           const copy = getReactionCopy(this.lang, 'tail_propeller');
           this.effects.triggerMangaImpact(copy.mangaFx, 'danger', this.headX, this.headY - 75);
@@ -1490,6 +2126,12 @@ export class GameEngine {
     }
 
     // Mood decay back to inviting mouth_open / idle cycle
+    const keepMouthOpen =
+      this.isFever ||
+      this.activeEvent === 'closeup_frenzy' ||
+      this.stuffedItems.length > 0 ||
+      this.nostrilGaspTimer > 0;
+
     if (this.moodTimer > 0 && this.mood !== 'mouth_open' && this.mood !== 'idle') {
       this.moodTimer -= dt;
       if (this.moodTimer <= 0) {
@@ -1503,14 +2145,18 @@ export class GameEngine {
         }
       }
     } else if (!this.tailHazardActive) {
-      this.mouthCycleTimer -= dt;
-      if (this.mouthCycleTimer <= 0) {
-        if (this.mood === 'mouth_open' && !this.isFever && Math.random() < 0.24) {
-          this.mood = 'idle';
-          this.mouthCycleTimer = 1.0;
-        } else {
-          this.mood = 'mouth_open';
-          this.mouthCycleTimer = 3.0 + Math.random() * 1.4;
+      if (keepMouthOpen) {
+        this.mood = 'mouth_open';
+      } else {
+        this.mouthCycleTimer -= dt;
+        if (this.mouthCycleTimer <= 0) {
+          if (this.mood === 'mouth_open' && Math.random() < 0.24) {
+            this.mood = 'idle';
+            this.mouthCycleTimer = 1.0;
+          } else {
+            this.mood = 'mouth_open';
+            this.mouthCycleTimer = 3.0 + Math.random() * 1.4;
+          }
         }
       }
     }
@@ -1529,7 +2175,18 @@ export class GameEngine {
     let target = 0.5;
     switch (this.mood) {
       case 'mouth_open':
-        target = this.isFever ? 1.0 : 0.96;
+        if (
+          this.isFever ||
+          this.activeEvent === 'closeup_frenzy' ||
+          this.stuffedItems.length > 0 ||
+          this.nostrilGaspTimer > 0
+        ) {
+          target = 1.0;
+        } else if (this.phase === 'playing' && this.isScaredEvasionActive()) {
+          target = 0.28 + Math.max(0, Math.sin(this.time * 7)) * 0.26;
+        } else {
+          target = 0.96;
+        }
         break;
       case 'vacuum_inhale':
         target = 1.0;
@@ -1557,7 +2214,11 @@ export class GameEngine {
         target = 0.0;
         break;
       case 'idle':
-        target = 0.38 + Math.sin(this.time * 2.2) * 0.14;
+        if (this.phase === 'playing' && this.isScaredEvasionActive()) {
+          target = 0.28 + Math.max(0, Math.sin(this.time * 7)) * 0.26;
+        } else {
+          target = 0.38 + Math.sin(this.time * 2.2) * 0.14;
+        }
         break;
     }
     const rate = Math.min(1, dt * 11);
@@ -1568,13 +2229,19 @@ export class GameEngine {
     const state = this.getRenderState();
     const mouth = this.hippo.getMouthHitbox(state);
     const snout = this.hippo.getSnoutBounceZone(state);
+    const birdHitbox =
+      this.activeEvent === 'plover_bird' ? this.hippo.getPloverBirdHitbox(state) : null;
     const ui = getUiText(this.lang);
     const hx = this.headX;
     const hy = this.headY;
+    const windAx = this.activeEvent === 'wind_gust' ? this.windDir * WIND_ACCEL_X : 0;
 
     for (let i = this.thrownItems.length - 1; i >= 0; i--) {
       const item = this.thrownItems[i];
       const g = this.getEffectiveGravity(item.def);
+      if (!item.bounced) {
+        item.vx += windAx * dt;
+      }
       item.vy += g * dt;
       item.x += item.vx * dt;
       item.y += item.vy * dt;
@@ -1588,10 +2255,28 @@ export class GameEngine {
         const distMouth = Math.hypot(item.x - mouth.x, item.y - mouth.y);
         const distSnout = Math.hypot(item.x - snout.x, item.y - snout.y);
 
-        // Allow fake-out close gag only for non-traps outside fever and not during tail hazard
+        // Startled Plover Bird nose-peck sneeze!
+        if (
+          birdHitbox &&
+          Math.hypot(item.x - birdHitbox.x, item.y - birdHitbox.y) <=
+            birdHitbox.radius + item.def.radius * 0.55
+        ) {
+          item.bounced = true;
+          item.vx = (item.x < hx ? -1 : 1) * 210;
+          item.vy = -300;
+          item.vRot = 11;
+          this.endMicroEvent();
+          this.triggerGiantSneeze(true);
+          continue;
+        }
+
+        // Allow fake-out close gag only for non-traps when not baited, stuffed, fever, or closeup_frenzy
         const canTriggerFakeOut =
           !this.isFever &&
           !this.tailHazardActive &&
+          this.activeEvent !== 'closeup_frenzy' &&
+          this.stuffedItems.length === 0 &&
+          this.nostrilGaspTimer <= 0 &&
           !item.def.isTrap &&
           item.def.id !== 'tiny_seed' &&
           item.def.id !== 'toothbrush' &&
@@ -1599,6 +2284,12 @@ export class GameEngine {
           (this.mood === 'mouth_open' || this.mood === 'idle') &&
           item.vy > -120 &&
           distMouth <= mouth.radius + item.def.radius * 0.65;
+
+        const isBaitedOpen =
+          this.stuffedItems.length > 0 ||
+          this.nostrilGaspTimer > 0 ||
+          this.isFever ||
+          this.activeEvent === 'closeup_frenzy';
 
         if (canTriggerFakeOut && Math.random() < this.stageConfig.fakeOutChance) {
           item.bounced = true;
@@ -1629,17 +2320,48 @@ export class GameEngine {
           item.vy = -260;
           this.sound.playSfx('boing');
         } else if (
+          item.def.id === 'rock' &&
+          distMouth <= mouth.radius + item.def.radius * 0.72
+        ) {
+          this.handleItemConsumption(item, false);
+        } else if (item.def.isTrap) {
+          if (
+            (mouth.isOpen || isBaitedOpen) &&
+            distMouth <= mouth.radius + item.def.radius * 0.72
+          ) {
+            const isPerfect = distMouth <= mouth.radius * 0.48;
+            this.handleItemConsumption(item, isPerfect);
+          } else if (
+            !mouth.isOpen &&
+            !isBaitedOpen &&
+            distSnout <= snout.radius + item.def.radius * 0.55
+          ) {
+            item.bounced = true;
+            item.vx = (item.x < hx ? -1 : 1) * (175 + Math.random() * 110);
+            item.vy = -290;
+            item.vRot = -10;
+            this.sound.playSfx('boing');
+            const dodgeText =
+              this.lang === 'zh'
+                ? '閉嘴閃開!'
+                : this.lang === 'ja'
+                  ? '口閉じ回避!'
+                  : 'MOUTH SHUT!';
+            this.spawnPop(dodgeText, hx, hy - 86, '#94a3b8');
+          }
+        } else if (
           (mouth.isOpen ||
-            this.isFever ||
+            isBaitedOpen ||
             item.def.id === 'tiny_seed' ||
-            item.def.id === 'toothbrush' ||
-            item.def.isTrap) &&
+            item.def.id === 'toothbrush') &&
           distMouth <= mouth.radius + item.def.radius * 0.72
         ) {
           const isPerfect = distMouth <= mouth.radius * 0.48;
           this.handleItemConsumption(item, isPerfect);
-        } else {
-          // Pond splash check: item clears railing and misses into pond water or flies out left/right over the pond
+        }
+
+        // Pond splash check: item clears railing and misses into pond water or flies out left/right over the pond
+        if (!item.bounced && !item.consumed) {
           const fellInPond =
             this.airborneOverPond.has(item.uid) && item.vy > 0 && item.y >= this.pondWaterY;
           const flewOffOverPond =
@@ -1656,6 +2378,7 @@ export class GameEngine {
               this.combo += 1;
               this.successfulThrows += 1;
               this.trapDisposalHintShown = true;
+              this.bloodSweat = Math.max(0, this.bloodSweat - 6);
               this.sound.playSfx('shield_ok');
               const bonusLabel = ui.pondSafeBonus.replace('+50', `+${gained}`);
               this.spawnPop(bonusLabel, splashX, Math.max(92, splashY - 40), '#00d4ff');
@@ -1687,8 +2410,11 @@ export class GameEngine {
     this.phase = outcome;
     this.isPaused = false;
     this.drag = null;
+    this.wipingPointerId = null;
+    this.snoutPullPointerId = null;
     this.tailHazardActive = false;
     this.tailHazardProgress = 0;
+    this.endMicroEvent();
     this.sound.stopBgm();
     if (outcome === 'stage_clear') {
       this.sound.playSfx('stage_clear');
@@ -2028,7 +2754,8 @@ export class GameEngine {
         ctx.save();
         this.roundRectPath(ctx, x0, y0, trayW, trayH, 14);
         ctx.clip();
-        const ratio = Math.min(1, slot.cooldown / 0.52);
+        const maxCd = this.activeEvent === 'closeup_frenzy' ? 0.12 : 0.52;
+        const ratio = Math.min(1, slot.cooldown / maxCd);
         ctx.fillStyle = 'rgba(24, 28, 40, 0.45)';
         ctx.fillRect(x0, y0, trayW, trayH * ratio);
         ctx.restore();
@@ -2269,9 +2996,10 @@ export class GameEngine {
 
     // 14 bright comic WYSIWYG trajectory dots matching exact updateThrownItems kinematics
     const dotCount = 14;
+    const windAx = this.activeEvent === 'wind_gust' ? this.windDir * WIND_ACCEL_X : 0;
     for (let step = 1; step <= dotCount; step++) {
       const t = (launch.flightTime * step) / dotCount;
-      const px = launch.startX + launch.vx * t;
+      const px = launch.startX + launch.vx * t + 0.5 * windAx * t * t;
       const py = launch.startY + launch.vy * t + 0.5 * launch.g * t * t;
       if (py < -20 || py > this.logicalH + 10) break;
       const r = Math.max(3.2, 7.2 - step * 0.28);

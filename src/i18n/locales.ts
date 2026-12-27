@@ -65,8 +65,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 2',
-        title: '🍉 餵美食衝分 vs 💦 陷阱掉水池',
-        body: '餵西瓜、椰菜、飯糰加飽足度衝高分！見到紅色「!」陷阱（📱手機、🪨巨石、🟢山葵、🎈氣球）千祈唔好餵——向左右滑入水池棄置即賺 +50 安全分！',
+        title: '🍉 塞爆腮幫拍下巴・篤鼻孔整蠱',
+        body: '連餵美食塞滿腮幫（最多4啖）再拍下巴即爆 MEGA GULP (×2.8)！拎住「!」陷阱佢會閃避——篤鼻孔引佢打乞嗤張口整蠱賺獎金，或滑入水池 (+50)！',
       },
       {
         badge: 'STEP 3',
@@ -75,8 +75,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 4',
-        title: '☂️ 屁股甩尾快開遮・達標即過關',
-        body: '河馬 180° 轉身甩尾警報時，1.6 秒內即撳「☂️ 開遮」擋住黃金攻擊，否則全屏馬賽克扣分！限時內達到「目標分數」且飽足度唔歸零即爆笑過關！',
+        title: '☂️ 開遮擋屎・手指抹芒衝達標',
+        body: '甩尾警報時即撳「☂️ 開遮」擋屎！被豆芽、乞嗤或爛泥噴污個芒，用手指喺畫面來回抹乾淨即賺 +30 分！限時內衝破目標分數即爆笑過關！',
       },
     ],
     coachSwipeFood: '👆 按住食物向上滑動，瞄準大口拋入！',
@@ -154,8 +154,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 2',
-        title: '🍉 ご馳走は口へ vs 💦 罠は池へポイ！',
-        body: 'スイカやおにぎりで満腹度＆スコアUP！赤い「!」マークの罠（スマホ・岩・ワサビ・風船）は口に入れず、左右の池へ投げ捨てて +50 ボーナス！',
+        title: '🍉 頬袋パンパン丸呑み＆鼻ツン罠コンボ',
+        body: 'ご馳走を最大4個頬に詰めてアゴを叩くと MEGA GULP (×2.8)！「!」罠を持つと避けるが、鼻をつついてくしゃみ・大口を開けさせればドッキリ成功（池ポイ +50 もOK）！',
       },
       {
         badge: 'STEP 3',
@@ -164,8 +164,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 4',
-        title: '☂️ 尻尾警報は傘ガード！目標達成でクリア',
-        body: 'カバ太郎が後ろを向いたら尻尾プロペラ警報！1.6秒以内に「☂️ 傘ガード」を押さないと放送事故モザイク！制限時間内に目標スコア達成でクリア！',
+        title: '☂️ 尻尾は傘ガード＆画面ゴシゴシ拭き',
+        body: '尻尾警報は「☂️ 傘」でガード！くしゃみや噴射で画面が汚れたら、指でこすって拭き取れば +30 ボーナス！時間内に目標スコア達成でクリア！',
       },
     ],
     coachSwipeFood: '👆 エサを押さえて上へスライドして投げよう！',
@@ -243,8 +243,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 2',
-        title: '🍉 Feed Treats vs 💦 Toss Traps in Pond',
-        body: 'Feed watermelon, cabbage & onigiri to boost Fullness & score! Spot a red "!" Trap (phone, rock, wasabi, balloon)? Flick it sideways into the pond for +50 Safe Bonus!',
+        title: '🍉 Stuff Cheeks & Nostril-Poke Pranks',
+        body: 'Feed treats to stuff his cheeks up to 4× & slap his chin for a MEGA GULP (×2.8)! Hold "!" pranks and he dodges—poke his nostrils so he gasps/sneezes open, or toss traps in the pond (+50)!',
       },
       {
         badge: 'STEP 3',
@@ -253,8 +253,8 @@ const UI_TEXT: Record<Language, UiText> = {
       },
       {
         badge: 'STEP 4',
-        title: '☂️ Tail Alert Umbrella & Stage Goal',
-        body: 'When Kaba-taro spins 180°, smash "☂️ Umbrella" within 1.6s or suffer TV mosaic censorship! Beat the Target Score before time runs out (keep Fullness above 0%) to clear!',
+        title: '☂️ Tail Umbrella & Finger Screen Wipe',
+        body: 'Tap "☂️ Umbrella" on Tail Alerts, rub your finger on the screen to wipe off spit/sneeze splatters (+30), and beat the Target Score!',
       },
     ],
     coachSwipeFood: '👆 Hold & swipe food UP into his open mouth!',
@@ -999,3 +999,64 @@ export function getEncyclopediaMeta(
 }> {
   return ENCYCLOPEDIA_META[lang] ?? ENCYCLOPEDIA_META.zh;
 }
+
+export type GagVoiceEvent =
+  | 'tiny_seed'
+  | 'diet_bonus'
+  | 'mega_gulp'
+  | 'overstuff_spit'
+  | 'sneeze'
+  | 'spicy_fire'
+  | 'sour_pucker'
+  | 'prank_hit'
+  | 'tail_alert'
+  | 'screen_dirty'
+  | 'screen_clean';
+
+const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
+  zh: {
+    tiny_seed: '太細粒啦喂！',
+    diet_bonus: '減肥神對應！',
+    mega_gulp: '一啖吞晒爽呀！',
+    overstuff_spit: '塞爆嘴噴晒出嚟啦！',
+    sneeze: '乞嗤！抹芒啦！',
+    spicy_fire: '好辣呀噴火啦！',
+    sour_pucker: '酸到縮埋一舊！',
+    prank_hit: '整蠱大成功！',
+    tail_alert: '快啲開遮擋屎呀！',
+    screen_dirty: '抹乾淨個芒啦！',
+    screen_clean: '乾淨晒！',
+  },
+  ja: {
+    tiny_seed: 'ちっさ！！',
+    diet_bonus: 'ダイエット神対応！',
+    mega_gulp: '丸呑み最高！',
+    overstuff_spit: '詰めすぎ噴射ァ！',
+    sneeze: 'ハクション！',
+    spicy_fire: '辛っらぁー！！',
+    sour_pucker: 'すっぱーい！',
+    prank_hit: 'ドッキリ大成功！',
+    tail_alert: '尻尾くるぞ傘ァ！',
+    screen_dirty: '画面拭けー！',
+    screen_clean: 'ピッカピカ！',
+  },
+  en: {
+    tiny_seed: 'Way too tiny!!',
+    diet_bonus: 'Diet god move!',
+    mega_gulp: 'Mega gulp!!',
+    overstuff_spit: 'Cheek explosion!!',
+    sneeze: 'Achoo!! Wipe it!',
+    spicy_fire: 'Spicy fire!!',
+    sour_pucker: 'So sour!!',
+    prank_hit: 'Prank jackpot!!',
+    tail_alert: 'Umbrella now!!',
+    screen_dirty: 'Wipe your screen!',
+    screen_clean: 'Squeaky clean!',
+  },
+};
+
+export function getGagVoiceLine(lang: Language, event: GagVoiceEvent): string {
+  const table = GAG_VOICE_LINES[lang] ?? GAG_VOICE_LINES.zh;
+  return table[event] ?? GAG_VOICE_LINES.zh[event];
+}
+
