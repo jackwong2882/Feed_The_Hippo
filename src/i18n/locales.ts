@@ -1,10 +1,13 @@
 import type {
+  CostumeId,
   CravingType,
+  DanmakuCategory,
   DirectorMissionKind,
   HippoMood,
   InfluencerPose,
   ItemId,
   Language,
+  MvpGagId,
   NpcId,
   TanakaPose,
 } from '../types';
@@ -128,8 +131,8 @@ const UI_TEXT: Record<Language, UiText> = {
         desc: '假閉嘴＋屁股直升機警報！準備好把遮擋住！',
       },
       4: {
-        name: '特別篇：無盡血汗直播中',
-        desc: '直到收視爆棚或者全場中伏為止！',
+        name: '最終回SP：全國收視100%傳說！鬼畜大決戰',
+        desc: '超高速迴轉帶＋連環導演大字報＋最後12秒收視×1.5衝刺！',
       },
     },
     itemNames: {
@@ -217,8 +220,8 @@ const UI_TEXT: Record<Language, UiText> = {
         desc: 'フェイント閉口＆尻尾プロペラ警報！傘を構えろ！',
       },
       4: {
-        name: '特別編：エンドレス血の汗生配信',
-        desc: '視聴率カンストか、謝罪会見か！',
+        name: '最終回SP：全国視聴率100%伝説！鬼畜大決戦',
+        desc: '爆速レーン＆連発カンペ＆ラスト12秒 ×1.5スパート！',
       },
     },
     itemNames: {
@@ -306,8 +309,8 @@ const UI_TEXT: Record<Language, UiText> = {
         desc: 'Fake-out jaws & tail helicopter alerts! Ready that umbrella!',
       },
       4: {
-        name: 'Special: Endless Live Blood-Sweat Stream',
-        desc: 'Chase viral ratings until the PR apology!',
+        name: 'FINALE SP: 100% Ratings Chaos Showdown',
+        desc: 'Turbo belt, rapid Director cues & final 12s ×1.5 climax!',
       },
     },
     itemNames: {
@@ -1023,7 +1026,10 @@ export type GagVoiceEvent =
   | 'screen_clean'
   | 'mission_new'
   | 'mission_clear'
-  | 'npc_hit';
+  | 'npc_hit'
+  | 'harisen_save'
+  | 'climax_rush'
+  | 'costume_equip';
 
 const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
   zh: {
@@ -1041,6 +1047,9 @@ const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
     mission_new: '導演舉牌啦！快做！',
     mission_clear: '收視爆燈！導演滿意！',
     npc_hit: '誤中副車爆笑！',
+    harisen_save: '凌空一扇神救球！',
+    climax_rush: '最後十二秒衝收視！',
+    costume_equip: '換新衫型到爆！',
   },
   ja: {
     tiny_seed: 'ちっさ！！',
@@ -1057,6 +1066,9 @@ const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
     mission_new: 'カンペ来たぞ！やれ！',
     mission_clear: '視聴率爆発！神回や！',
     npc_hit: '流れ弾直撃やないかい！',
+    harisen_save: 'ナイスハリセン打ち返し！',
+    climax_rush: 'ラスト12秒！視聴率1.5倍！',
+    costume_equip: 'お着替えバッチリ！',
   },
   en: {
     tiny_seed: 'Way too tiny!!',
@@ -1073,6 +1085,9 @@ const GAG_VOICE_LINES: Record<Language, Record<GagVoiceEvent, string>> = {
     mission_new: 'Director cue! Do it!',
     mission_clear: 'Ratings jackpot!!',
     npc_hit: 'Collateral bonk!!',
+    harisen_save: 'Mid-air fan smash!',
+    climax_rush: 'Final twelve seconds! Go!',
+    costume_equip: 'Fresh drip equipped!',
   },
 };
 
@@ -1330,4 +1345,455 @@ export function getDirectorCardTag(lang: Language): string {
   return DIRECTOR_CARD_TAG[lang] ?? DIRECTOR_CARD_TAG.zh;
 }
 
+export interface CostumeMeta {
+  id: CostumeId;
+  price: number;
+  icon: string;
+  name: string;
+  desc: string;
+}
 
+const COSTUME_CATALOG: Record<Language, readonly CostumeMeta[]> = {
+  zh: [
+    {
+      id: 'none',
+      price: 0,
+      icon: '🦛',
+      name: '素顏河馬仔',
+      desc: '原汁原味 1,800kg 血汗本色，最純粹嘅死魚眼。',
+    },
+    {
+      id: 'school_cap',
+      price: 250,
+      icon: '🧢',
+      name: '幼稚園小黃帽',
+      desc: '扮純真乖學生？轉頭照樣一啖吞晒你部手機！',
+    },
+    {
+      id: 'chonmage',
+      price: 450,
+      icon: '⚔️',
+      name: '江戶武士髮髻',
+      desc: '剃青月代配反摺髮髻，肯定穩過田中個假髮！',
+    },
+    {
+      id: 'maid_headband',
+      price: 650,
+      icon: '🎀',
+      name: '秋葉原女僕頭飾',
+      desc: '蕾絲頭帶配心形鈴鐺，「主人今日唔准餵 1mm！」',
+    },
+    {
+      id: 'gold_chain',
+      price: 900,
+      icon: '😎',
+      name: '暴發戶粗金鏈黑超',
+      desc: '24K 巨型 1800KG 金牌配黑超，血汗都變金色！',
+    },
+    {
+      id: 'king_crown',
+      price: 1400,
+      icon: '👑',
+      name: '收視100%大魔王冠',
+      desc: '紅絲絨寶石王冠配貂毛領，全員跪住投餵大西瓜！',
+    },
+  ],
+  ja: [
+    {
+      id: 'none',
+      price: 0,
+      icon: '🦛',
+      name: 'すっぴんカバ',
+      desc: '飾り気ゼロ！1,800kgの血の汗そのまま素顔モード。',
+    },
+    {
+      id: 'school_cap',
+      price: 250,
+      icon: '🧢',
+      name: '幼稚園の黄色帽',
+      desc: 'チューリップ名札つき！無邪気な顔してスマホ丸呑み。',
+    },
+    {
+      id: 'chonmage',
+      price: 450,
+      icon: '⚔️',
+      name: '江戸のちょんまげ',
+      desc: '月代ツルピカ殿様ヘア！田中のヅラより10倍ズレない。',
+    },
+    {
+      id: 'maid_headband',
+      price: 650,
+      icon: '🎀',
+      name: '秋葉原メイドカチューシャ',
+      desc: 'フリル＆鈴チョーカー完備！「お帰りなさい、スイカ！」',
+    },
+    {
+      id: 'gold_chain',
+      price: 900,
+      icon: '😎',
+      name: '成金チェーン＆グラサン',
+      desc: '1800KG純金メダル＆黒グラサン！血の汗もバブリー！',
+    },
+    {
+      id: 'king_crown',
+      price: 1400,
+      icon: '👑',
+      name: '視聴率100%大王冠',
+      desc: '宝石ギラギラ＆モコモコ襟！全飼育員がひれ伏す王者！',
+    },
+  ],
+  en: [
+    {
+      id: 'none',
+      price: 0,
+      icon: '🦛',
+      name: 'Classic Hippo',
+      desc: 'All-natural 1,800kg water potato with raw side-eye energy.',
+    },
+    {
+      id: 'school_cap',
+      price: 250,
+      icon: '🧢',
+      name: 'Kindergarten Cap',
+      desc: 'Cute yellow sunhat & name tag. Still chomps like a truck.',
+    },
+    {
+      id: 'chonmage',
+      price: 450,
+      icon: '⚔️',
+      name: 'Samurai Chonmage',
+      desc: 'Glossy Edo topknot. Way sturdier than Tanaka’s toupee.',
+    },
+    {
+      id: 'maid_headband',
+      price: 650,
+      icon: '🎀',
+      name: 'Maid Headband',
+      desc: 'Frilly lace & bell choker. "Welcome home, master—got melons?"',
+    },
+    {
+      id: 'gold_chain',
+      price: 900,
+      icon: '😎',
+      name: 'Bling Chain & Shades',
+      desc: 'Chunky 1800KG medallion + shades. Certified zoo boss drip.',
+    },
+    {
+      id: 'king_crown',
+      price: 1400,
+      icon: '👑',
+      name: '100% Ratings Crown',
+      desc: 'Jewel-studded velvet crown & ermine trim. Kneel & toss melons!',
+    },
+  ],
+};
+
+export function getCostumeCatalog(lang: Language): CostumeMeta[] {
+  const catalog = COSTUME_CATALOG[lang] ?? COSTUME_CATALOG.zh;
+  return [...catalog];
+}
+
+const DANMAKU_COMMENTS: Record<
+  Language,
+  Record<DanmakuCategory, readonly string[]>
+> = {
+  zh: {
+    idle_chat: [
+      '卡巴太郎今日個眼神好殺',
+      '開波未呀本大爺肚餓啦',
+      '飼育員田中企咁近危險喎',
+      '88888888 黃金時段開播！',
+      '呢隻河馬戲好過黃金檔',
+    ],
+    good_food: [
+      '呢啖先似樣啦！',
+      '正呀大西瓜一啖KO',
+      '塞爆腮幫似倉鼠咁得意',
+      '88888888 吞得好爽',
+      '隔住個芒都聞到甜味',
+    ],
+    tiny_seed: [
+      '1mm係咩玩法',
+      '你當河馬係螞蟻咩🤣',
+      '笑死 死魚眼望實你',
+      '喂！呢個係血定汗呀',
+      '放大鏡都搵唔到粒芽',
+    ],
+    wig_burned: [
+      '田中個假髮飛咗🤣',
+      '地中海現場直播出土',
+      '山葵噴火燒到變光頭',
+      '田中保重呀草ｗｗｗ',
+      '呢幕一定上明日頭條',
+    ],
+    phone_stolen: [
+      '99.9K神回確定',
+      '網紅爆喊啦快啲截圖',
+      '未Backup呀陰公😭',
+      '個肚仲幫緊手撳讚',
+      '直播事故變百萬流量',
+    ],
+    mega_gulp: [
+      '一啖吞晒4件！？',
+      '88888888 大胃王冠軍',
+      '無底洞啟動草ｗｗｗ',
+      '成個街市畀佢食晒',
+      '牙都未用就落肚！',
+    ],
+    harisen_save: [
+      '呢扇抽得靚！',
+      '神救球！紙扇反彈絕殺',
+      '彈開再拍返去型到爆',
+      '呢個手速可以直接打奧運',
+      '88888888 MVP級反應',
+    ],
+    sneeze_mess: [
+      '乞嗤打到成個芒都係',
+      '快啲拎紙巾抹芒啦！',
+      '田中畀個鼻風吹到反肚',
+      '4D立體直播太寫實啦',
+      '喂！導播切鏡呀！',
+    ],
+    tail_mud: [
+      '屎雨警報！快開遮！',
+      '屁股直升機又轉啦',
+      '即刻打格仔播唔出呀',
+      '網紅條裙中招準備黃標',
+      '隔住玻璃都驚濺到我',
+    ],
+    mission_clear: [
+      '導演笑到見牙唔見眼',
+      '神回確定！加人工啦！',
+      '呢個大字報企劃滿分',
+      '88888888 花圈蓋章！',
+      '收視率直線飆升！',
+    ],
+    climax_fever: [
+      '最後12秒衝爆收視！',
+      '成個廠變金色超級勁',
+      '88888888 全國直播100%',
+      '狂掉食物唔好停呀！',
+      '草ｗｗｗ 傳說誕生瞬間',
+    ],
+  },
+  ja: {
+    idle_chat: [
+      'カバ太郎待機中〜',
+      '今週も神回の予感しかない',
+      '田中さんその立ち位置危なくない？',
+      '88888888 ゴールデン開幕！',
+      '目がすでにキレてる件',
+    ],
+    good_food: [
+      'うまそうすぎるｗｗｗ',
+      'スイカ丸飲み気持ちいい！',
+      '頬袋ハムスター可愛すぎか',
+      '88888888 ナイスエサやり！',
+      'これこれ！デカいメシ最高',
+    ],
+    tiny_seed: [
+      '草ｗｗｗ',
+      '1mmは舐めすぎだろｗｗｗ',
+      '絶対零度のジト目きたー',
+      '血の汗ドバドバで草',
+      '蟻のエサじゃねえんだよ！',
+    ],
+    wig_burned: [
+      '田中のヅラ飛んだｗｗｗ',
+      '全国ネットでツルピカ開示',
+      'ワサビ火炎放射つよすぎ',
+      '毛根おつかれさまでした',
+      'これ明日ワイドショー確定',
+    ],
+    phone_stolen: [
+      '同接99.9K突破草',
+      'クラウド未保存とか草',
+      '配信者ガチ泣きで申し訳ないが笑う',
+      '胃袋からいいね鳴ってんの好き',
+      '伝説の放送事故キター！',
+    ],
+    mega_gulp: [
+      '全部まとめて丸呑み！？',
+      '88888888 胃袋ブラックホール',
+      'アゴ叩くの天才すぎるｗｗ',
+      '噛まずに飲んだぞ今！',
+      '大食い選手権ぶっちぎり優勝',
+    ],
+    harisen_save: [
+      'ナイスハリセン！！',
+      '神レシーブで草ｗｗｗ',
+      '弾かれたエサ叩き返した！',
+      '反射神経バグってるって',
+      '88888888 職人技きたー！',
+    ],
+    sneeze_mess: [
+      '画面びしゃびしゃで草',
+      '早く拭けえええ！',
+      '田中がくしゃみでズコーッ',
+      '4DX体験しすぎやろ',
+      'カメラさん逃げてー！',
+    ],
+    tail_mud: [
+      '尻尾プロペラ警報発令！',
+      'モザイク準備はいいか！？',
+      '傘さしてーーー！！',
+      'BANされるぞ配信者ｗｗ',
+      'お尻こっち向けんなｗ',
+    ],
+    mission_clear: [
+      'ディレクター大満足ｗｗ',
+      '花丸スタンプきたー！',
+      'カンペ再現度100点満点',
+      '88888888 これは神回認定',
+      '視聴率グラフ垂直立ち上がり',
+    ],
+    climax_fever: [
+      'ラスト12秒スパート！',
+      'スタジオ黄金仕様かよ豪華すぎ',
+      '88888888 視聴率100%いけー！',
+      '投げまくれえええ！！',
+      '草ｗｗｗ 歴史に刻まれた',
+    ],
+  },
+  en: {
+    idle_chat: [
+      'bro is locked in',
+      'why is tanaka standing there lmao',
+      'peak prime-time zoo TV',
+      'W stream incoming!!',
+      'that side-eye means business',
+    ],
+    good_food: [
+      'CHOMP ASMR goes hard',
+      'giant melon speedrun!',
+      'bro built like a hamster fr',
+      'clean toss W feeder',
+      '10/10 snack delivery',
+    ],
+    tiny_seed: [
+      '1mm is crazy disrespect',
+      'is this for ants?! 💀',
+      'bro literally sweating blood',
+      'side-eye of pure judgment',
+      'microscopic meal ratioed',
+    ],
+    wig_burned: [
+      'NOT TANAKA’S TOUPEE 😭',
+      'bald reveal in 4K HD',
+      'flaming wig airborne!!',
+      'wasabi sent his hairline to orbit',
+      'rip tanaka’s dignity',
+    ],
+    phone_stolen: [
+      '99.9K LIVE!! NO WAY',
+      'bro ate her whole career',
+      'photos weren’t backed up 😭',
+      'stomach auto-liking posts',
+      'viral moment of the century',
+    ],
+    mega_gulp: [
+      '4-IN-1 MEGA GULP!!',
+      'vacuum stomach engaged',
+      'bro didn’t even chew',
+      '88888888 INSANE COMBO',
+      'absolute chonker energy',
+    ],
+    harisen_save: [
+      'INSANE PAPER-FAN SAVE!',
+      'mid-air parry goes crazy',
+      'uno reverse snack smash!!',
+      'clip that reflex omg',
+      'W harisen clutch!!',
+    ],
+    sneeze_mess: [
+      'bro sneezed on my screen',
+      'WIPE THE LENS QUICK',
+      'tanaka got yeeted sideways',
+      '4D TV went way too far',
+      'camera crew in shambles',
+    ],
+    tail_mud: [
+      'HELICOPTER TAIL ALERT!!',
+      'UMBRELLA NOWWW ☂️',
+      'demonetized in 3... 2...',
+      'pixel blur incoming!!',
+      'rip anyone in splash zone',
+    ],
+    mission_clear: [
+      'director hyped rn!!',
+      'W cue card execution',
+      '100% TV ratings speedrun',
+      'hanamaru stamp secured!',
+      'promote the zookeeper fr',
+    ],
+    climax_fever: [
+      'FINAL 12 SECONDS GO GO GO',
+      'golden lights unlocked!!',
+      'spam snacks for 100% ratings',
+      'PEAK CHAOS CLIMAX!!',
+      'WE JUST HIT LEGENDARY TV',
+    ],
+  },
+};
+
+export function getDanmakuComments(
+  lang: Language,
+  category: DanmakuCategory
+): readonly string[] {
+  const table = DANMAKU_COMMENTS[lang] ?? DANMAKU_COMMENTS.zh;
+  return table[category] ?? DANMAKU_COMMENTS.zh[category];
+}
+
+const MVP_GAG_TITLES: Record<Language, Record<MvpGagId, string>> = {
+  zh: {
+    burn_tanaka_wig: '假髮縱火犯',
+    steal_influencer_phone: '手機吞噬神',
+    tiny_seed_snipe: '1mm狙擊王',
+    harisen_air_save: '紙扇救球神',
+    hamster_mega_gulp: '倉鼠大吞魔',
+    nostril_sneeze_blast: '篤鼻乞嗤王',
+    overstuff_gatling: '加特林機槍口',
+    collateral_bystander: '誤中副車王',
+    sparkle_heartthrob: '牙白閃盲神',
+    rookie_feeder: '新手投餵員',
+  },
+  ja: {
+    burn_tanaka_wig: 'ヅラ炎上犯',
+    steal_influencer_phone: 'スマホ泥棒',
+    tiny_seed_snipe: '1mm狙撃手',
+    harisen_air_save: 'ハリセンの鬼',
+    hamster_mega_gulp: '丸呑み番長',
+    nostril_sneeze_blast: '鼻ツン魔王',
+    overstuff_gatling: '機関銃カバ',
+    collateral_bystander: '流れ弾職人',
+    sparkle_heartthrob: '歯磨き王子',
+    rookie_feeder: '新人飼育員',
+  },
+  en: {
+    burn_tanaka_wig: 'Toupee Torcher',
+    steal_influencer_phone: 'Phone Hijacker',
+    tiny_seed_snipe: '1mm Seed Sniper',
+    harisen_air_save: 'Harisen Ace',
+    hamster_mega_gulp: 'Mega-Gulp King',
+    nostril_sneeze_blast: 'Sneeze Menace',
+    overstuff_gatling: 'Gatling Spitter',
+    collateral_bystander: 'Collateral Pro',
+    sparkle_heartthrob: 'Sparkle Idol',
+    rookie_feeder: 'Rookie Feeder',
+  },
+};
+
+export function getMvpGagTitle(lang: Language, gag: MvpGagId): string {
+  const table = MVP_GAG_TITLES[lang] ?? MVP_GAG_TITLES.zh;
+  return table[gag] ?? MVP_GAG_TITLES.zh[gag];
+}
+
+const AIR_SMASH_TAG: Record<Language, string> = {
+  zh: '⚡ 拍返去!',
+  ja: '⚡ 叩き返せ!',
+  en: '⚡ SMASH!',
+};
+
+export function getAirSmashTag(lang: Language): string {
+  return AIR_SMASH_TAG[lang] ?? AIR_SMASH_TAG.zh;
+}

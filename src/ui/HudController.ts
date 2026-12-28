@@ -1,4 +1,5 @@
 import type {
+  CostumeId,
   CravingType,
   DirectorMissionKind,
   DirectorMissionSnapshot,
@@ -7,8 +8,15 @@ import type {
   HudSnapshot,
   ItemId,
   Language,
+  MvpGagId,
 } from '../types';
-import { getDirectorMissionCopy, getEncyclopediaMeta, getUiText } from '../i18n/locales';
+import {
+  getCostumeCatalog,
+  getDirectorMissionCopy,
+  getEncyclopediaMeta,
+  getMvpGagTitle,
+  getUiText,
+} from '../i18n/locales';
 import { ALL_ITEM_IDS, ITEM_CATALOG } from '../items/ItemCatalog';
 
 export interface HudCallbacks {
@@ -21,6 +29,7 @@ export interface HudCallbacks {
   onSandboxPickItem: (itemId: ItemId) => void;
   onCaptureMeme: () => void;
   onSetPaused: (paused: boolean) => void;
+  onSelectCostume: (costumeId: CostumeId) => void;
 }
 
 const GUIDE_SEEN_KEY = 'kaba_taro_guide_seen_v2';
@@ -38,14 +47,24 @@ interface ChromeCopy {
   liveTvBadge: string;
   paletteTitle: string;
   feverLabel: string;
+  climaxBanner: string;
   umbrellaKeyHint: string;
   umbrellaAlertText: string;
   stageClearTitle: string;
   gameOverTitle: string;
   rankLabel: string;
   unlockedLabel: string;
+  peakRatingLabel: string;
+  coinsEarnedLabel: string;
+  mvpGagLabel: string;
   prDisasterRank: string;
   encyclopediaTitle: string;
+  wardrobeBtn: string;
+  wardrobeTitle: string;
+  wardrobeFree: string;
+  wardrobeEquipped: string;
+  wardrobeEquip: string;
+  wardrobeUnlockSuffix: string;
   closeLabel: string;
   lockedHintPrefix: string;
   refBadge: string;
@@ -69,14 +88,24 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     liveTvBadge: '河馬TV',
     paletteTitle: '自由投餵道具箱',
     feverLabel: 'FEVER ×2',
+    climaxBanner: '🔥 LAST 12s! 收視 ×1.5 衝刺!',
     umbrellaKeyHint: 'SPACE',
     umbrellaAlertText: '快開遮擋住！',
     stageClearTitle: '爆笑通關！收視率爆燈！',
     gameOverTitle: '炎上不可避！謝罪記者會！',
     rankLabel: '評價',
     unlockedLabel: '圖鑑解鎖',
+    peakRatingLabel: '最高收視',
+    coinsEarnedLabel: '本局金幣',
+    mvpGagLabel: 'MVP 爆笑獎',
     prDisasterRank: '炎上!',
     encyclopediaTitle: 'カバ太郎顏藝圖鑑',
+    wardrobeBtn: '🎭 換裝室',
+    wardrobeTitle: '🎭 卡巴太郎換裝室',
+    wardrobeFree: '免費',
+    wardrobeEquipped: '已穿戴 ✓',
+    wardrobeEquip: '穿戴',
+    wardrobeUnlockSuffix: '解鎖',
     closeLabel: '關閉',
     lockedHintPrefix: '提示：',
     refBadge: 'Tiny Seed? Sweating Blood?',
@@ -102,14 +131,24 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     liveTvBadge: '河馬TV',
     paletteTitle: '実験エサ道具箱',
     feverLabel: 'FEVER ×2',
+    climaxBanner: '🔥 ラスト12秒！視聴率 ×1.5!',
     umbrellaKeyHint: 'SPACE',
     umbrellaAlertText: '尻尾警報！傘！',
     stageClearTitle: '大爆笑クリア！視聴率100%！',
     gameOverTitle: '炎上不可避！謝罪会見じゃ！',
     rankLabel: 'ランク',
     unlockedLabel: '図鑑',
+    peakRatingLabel: '最高視聴率',
+    coinsEarnedLabel: '獲得コイン',
+    mvpGagLabel: 'MVP 爆笑賞',
     prDisasterRank: '炎上!',
     encyclopediaTitle: 'カバ太郎 顔芸図鑑',
+    wardrobeBtn: '🎭 着せ替え',
+    wardrobeTitle: '🎭 カバ太郎 着せ替え室',
+    wardrobeFree: '無料',
+    wardrobeEquipped: '装着中 ✓',
+    wardrobeEquip: '着る',
+    wardrobeUnlockSuffix: '解放',
     closeLabel: '閉じる',
     lockedHintPrefix: 'ヒント：',
     refBadge: 'Tiny Seed? Sweating Blood?',
@@ -135,14 +174,24 @@ const CHROME_COPY: Record<Language, ChromeCopy> = {
     liveTvBadge: 'HIPPO TV',
     paletteTitle: 'Sandbox Pantry',
     feverLabel: 'FEVER ×2',
+    climaxBanner: '🔥 FINAL 12s! ×1.5 RUSH!',
     umbrellaKeyHint: 'SPACE',
     umbrellaAlertText: 'TAIL ALERT! SHIELD!',
     stageClearTitle: 'VIRAL HIT! STAGE CLEAR!',
     gameOverTitle: 'PR DISASTER! APOLOGY BOW!',
     rankLabel: 'RANK',
     unlockedLabel: 'FACES',
+    peakRatingLabel: 'PEAK RATING',
+    coinsEarnedLabel: 'COINS',
+    mvpGagLabel: 'MVP GAG',
     prDisasterRank: 'VIRAL!',
     encyclopediaTitle: 'Kaba-taro Face Encyclopedia',
+    wardrobeBtn: '🎭 Wardrobe',
+    wardrobeTitle: '🎭 Kaba-taro Wardrobe',
+    wardrobeFree: 'FREE',
+    wardrobeEquipped: 'EQUIPPED ✓',
+    wardrobeEquip: 'EQUIP',
+    wardrobeUnlockSuffix: 'UNLOCK',
     closeLabel: 'Close',
     lockedHintPrefix: 'Hint: ',
     refBadge: 'Tiny Seed? Sweating Blood?',
@@ -165,6 +214,7 @@ const STAGE_THRESHOLDS: Record<number, number> = {
   1: 1500,
   2: 3200,
   3: 5500,
+  4: 8500,
 };
 
 function buildGuideStepSvg(stepIndex: number): string {
@@ -349,6 +399,126 @@ function buildZookeeperSvg(reaction: ZookeeperReaction): string {
   </svg>`;
 }
 
+function buildCostumeSvg(costumeId: CostumeId): string {
+  // Base comic Kaba-taro head bust inside 116x80 viewBox (zero external assets!)
+  const bgMap: Record<CostumeId, string> = {
+    none: '#eef8f0',
+    school_cap: '#fff8d6',
+    chonmage: '#e8f1f8',
+    maid_headband: '#ffeef6',
+    gold_chain: '#fff1d0',
+    king_crown: '#fce8ec',
+  };
+  const bg = bgMap[costumeId] ?? '#eef8f0';
+
+  const baseHead = `
+    <rect width="116" height="80" rx="10" fill="${bg}"/>
+    <circle cx="38" cy="27" r="7" fill="#9b8e93" stroke="#181c28" stroke-width="2"/>
+    <circle cx="38" cy="27" r="3.2" fill="#f7a8b8"/>
+    <circle cx="78" cy="27" r="7" fill="#9b8e93" stroke="#181c28" stroke-width="2"/>
+    <circle cx="78" cy="27" r="3.2" fill="#f7a8b8"/>
+    <ellipse cx="58" cy="48" rx="28" ry="22" fill="#9b8e93" stroke="#181c28" stroke-width="2.4"/>
+    <ellipse cx="58" cy="57" rx="23" ry="13" fill="#b4a3a8" stroke="#181c28" stroke-width="2"/>
+    <ellipse cx="48" cy="55" rx="3.2" ry="2.4" fill="#181c28"/>
+    <ellipse cx="68" cy="55" rx="3.2" ry="2.4" fill="#181c28"/>
+    <circle cx="46" cy="41" r="3.2" fill="#181c28"/>
+    <circle cx="45" cy="40" r="1.1" fill="#fff"/>
+    <circle cx="70" cy="41" r="3.2" fill="#181c28"/>
+    <circle cx="69" cy="40" r="1.1" fill="#fff"/>
+    <path d="M48 63 Q58 68 68 63" fill="none" stroke="#181c28" stroke-width="2" stroke-linecap="round"/>
+  `;
+
+  let accessory = '';
+  switch (costumeId) {
+    case 'none':
+      accessory = `
+        <path d="M23 19 L25 24 L30 26 L25 28 L23 33 L21 28 L16 26 L21 24 Z" fill="#ffd60a" stroke="#181c28" stroke-width="1.3"/>
+        <circle cx="91" cy="24" r="3.2" fill="#7ee8a2" stroke="#181c28" stroke-width="1.3"/>
+        <path d="M93 36 L94.5 39 L98 40.5 L94.5 42 L93 45 L91.5 42 L88 40.5 L91.5 39 Z" fill="#ffd60a" stroke="#181c28" stroke-width="1.1"/>
+      `;
+      break;
+    case 'school_cap':
+      accessory = `
+        <path d="M27 32 L33 55" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+        <path d="M89 32 L83 55" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+        <path d="M31 28 Q35 8 58 8 Q81 8 85 28 Z" fill="#ffd60a" stroke="#181c28" stroke-width="2.4"/>
+        <path d="M58 8 Q50 18 47 28" fill="none" stroke="#e0ae00" stroke-width="1.6"/>
+        <path d="M58 8 Q66 18 69 28" fill="none" stroke="#e0ae00" stroke-width="1.6"/>
+        <ellipse cx="58" cy="29" rx="33" ry="7.5" fill="#ffdf33" stroke="#181c28" stroke-width="2.4"/>
+        <circle cx="58" cy="8" r="3" fill="#ffdf33" stroke="#181c28" stroke-width="1.6"/>
+        <path d="M52 20 L54 15 L58 18 L62 15 L64 20 Q58 24 52 20 Z" fill="#ff6b6b" stroke="#181c28" stroke-width="1.3"/>
+        <rect x="49" y="19" width="18" height="4.5" rx="2" fill="#fffdf5" stroke="#181c28" stroke-width="1.2"/>
+      `;
+      break;
+    case 'chonmage':
+      accessory = `
+        <path d="M32 32 Q31 12 58 12 Q85 12 84 32 Q72 26 58 26 Q44 26 32 32 Z" fill="#b7c6d4" stroke="#181c28" stroke-width="2.1"/>
+        <path d="M29 31 Q30 22 39 20 L40 31 Q34 32 29 31 Z" fill="#1b202e" stroke="#181c28" stroke-width="2"/>
+        <path d="M87 31 Q86 22 77 20 L76 31 Q82 32 87 31 Z" fill="#1b202e" stroke="#181c28" stroke-width="2"/>
+        <path d="M58 15 C74 15 74 5 64 5 C53 5 46 11 49 20 C51 24 57 25 60 22" fill="#1b202e" stroke="#181c28" stroke-width="2.2" stroke-linecap="round"/>
+        <rect x="52" y="14" width="12" height="4.2" rx="2" fill="#fffdf5" stroke="#181c28" stroke-width="1.4" transform="rotate(-12 58 16)"/>
+        <g transform="translate(86,12) rotate(18)">
+          <path d="M12 22 L0 6 A18 18 0 0 1 24 6 Z" fill="#ff4136" stroke="#181c28" stroke-width="1.8"/>
+          <path d="M12 22 L5 5 A18 18 0 0 1 19 5 Z" fill="#ffd60a" stroke="#181c28" stroke-width="1.2"/>
+          <line x1="12" y1="22" x2="12" y2="3" stroke="#181c28" stroke-width="1.2"/>
+        </g>
+      `;
+      break;
+    case 'maid_headband':
+      accessory = `
+        <path d="M27 31 Q30 14 58 14 Q86 14 89 31" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
+        <path d="M27 31 Q30 14 58 14 Q86 14 89 31" fill="none" stroke="#181c28" stroke-width="2.2" stroke-dasharray="6 4"/>
+        <path d="M29 31 Q33 17 58 17 Q83 17 87 31" fill="none" stroke="#262030" stroke-width="6.5" stroke-linecap="round"/>
+        <circle cx="38" cy="18" r="5" fill="#fff" stroke="#181c28" stroke-width="1.6"/>
+        <circle cx="48" cy="14" r="5" fill="#fff" stroke="#181c28" stroke-width="1.6"/>
+        <circle cx="68" cy="14" r="5" fill="#fff" stroke="#181c28" stroke-width="1.6"/>
+        <circle cx="78" cy="18" r="5" fill="#fff" stroke="#181c28" stroke-width="1.6"/>
+        <polygon points="58,15 47,9 47,21" fill="#ff75b5" stroke="#181c28" stroke-width="1.8" stroke-linejoin="round"/>
+        <polygon points="58,15 69,9 69,21" fill="#ff75b5" stroke="#181c28" stroke-width="1.8" stroke-linejoin="round"/>
+        <circle cx="58" cy="15" r="4" fill="#ff3b8d" stroke="#181c28" stroke-width="1.6"/>
+        <path d="M35 67 Q58 75 81 67" fill="none" stroke="#262030" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M58 68 C54 64 49 69 58 76 C67 69 62 64 58 68 Z" fill="#ff4d94" stroke="#181c28" stroke-width="1.6"/>
+        <circle cx="58" cy="72" r="2.2" fill="#ffd60a" stroke="#181c28" stroke-width="1.2"/>
+      `;
+      break;
+    case 'gold_chain':
+      accessory = `
+        <path d="M34 38 L55 36 L54 46 Q43 49 35 44 Z" fill="#181c28" fill-opacity="0.88" stroke="#ffd60a" stroke-width="1.6"/>
+        <path d="M82 38 L61 36 L62 46 Q73 49 81 44 Z" fill="#181c28" fill-opacity="0.88" stroke="#ffd60a" stroke-width="1.6"/>
+        <line x1="55" y1="39" x2="61" y2="39" stroke="#ffd60a" stroke-width="2.2"/>
+        <path d="M38 40 L45 38" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+        <path d="M64 40 L71 38" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+        <path d="M31 61 Q58 78 85 61" fill="none" stroke="#181c28" stroke-width="8.5" stroke-linecap="round"/>
+        <path d="M31 61 Q58 78 85 61" fill="none" stroke="#ffd60a" stroke-width="5" stroke-dasharray="6 3" stroke-linecap="round"/>
+        <circle cx="58" cy="69" r="9.5" fill="#ffd60a" stroke="#181c28" stroke-width="2.2"/>
+        <circle cx="58" cy="69" r="6.8" fill="#ffb703" stroke="#181c28" stroke-width="1.2"/>
+        <text x="58" y="72" text-anchor="middle" font-size="6.4" font-weight="900" fill="#181c28" font-family="system-ui,sans-serif">1800</text>
+        <path d="M92 17 L94 22 L99 24 L94 26 L92 31 L90 26 L85 24 L90 22 Z" fill="#ffd60a" stroke="#181c28" stroke-width="1.2"/>
+      `;
+      break;
+    case 'king_crown':
+      accessory = `
+        <path d="M36 28 Q38 14 58 14 Q78 14 80 28 Z" fill="#c1121f" stroke="#181c28" stroke-width="2"/>
+        <polygon points="34,30 31,11 45,21 58,5 71,21 85,11 82,30" fill="#ffd60a" stroke="#181c28" stroke-width="2.4" stroke-linejoin="round"/>
+        <rect x="33" y="25" width="50" height="7.5" rx="3" fill="#ffbe0b" stroke="#181c28" stroke-width="2"/>
+        <circle cx="31" cy="10" r="3" fill="#ffd60a" stroke="#181c28" stroke-width="1.5"/>
+        <circle cx="58" cy="5" r="3.6" fill="#ffd60a" stroke="#181c28" stroke-width="1.5"/>
+        <circle cx="85" cy="10" r="3" fill="#ffd60a" stroke="#181c28" stroke-width="1.5"/>
+        <circle cx="44" cy="28.5" r="2.7" fill="#00a8e8" stroke="#181c28" stroke-width="1.2"/>
+        <circle cx="58" cy="28.5" r="3" fill="#ff4136" stroke="#181c28" stroke-width="1.2"/>
+        <circle cx="72" cy="28.5" r="2.7" fill="#2ecc71" stroke="#181c28" stroke-width="1.2"/>
+        <path d="M32 67 Q40 62 48 68 Q58 63 68 68 Q76 62 84 67 Q74 77 58 77 Q42 77 32 67 Z" fill="#fffdf8" stroke="#181c28" stroke-width="2"/>
+        <circle cx="42" cy="70.5" r="1.7" fill="#181c28"/>
+        <circle cx="58" cy="72" r="1.7" fill="#181c28"/>
+        <circle cx="74" cy="70.5" r="1.7" fill="#181c28"/>
+        <path d="M19 16 L21 20 L25 22 L21 24 L19 28 L17 24 L13 22 L17 20 Z" fill="#ffd60a" stroke="#181c28" stroke-width="1.1"/>
+      `;
+      break;
+  }
+
+  return `<svg viewBox="0 0 116 80" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${baseHead}${accessory}</svg>`;
+}
+
 function computeRank(snapshot: HudSnapshot): { label: string; isDisaster: boolean } {
   if (snapshot.phase === 'game_over') {
     return { label: CHROME_COPY[snapshot.lang].prDisasterRank, isDisaster: true };
@@ -405,6 +575,7 @@ export class HudController {
   private selectedStage = 1;
   private encyclopediaOpen = false;
   private guideOpen = false;
+  private wardrobeOpen = false;
   private sandboxCollapsed = false;
   private pendingStart: { mode: GameMode; stage?: number } | null = null;
   private isAppPaused = false;
@@ -417,6 +588,15 @@ export class HudController {
   private lastScore = -1;
   private lastTargetScore = -1;
   private lastHighScore = -1;
+  private lastCoins = -1;
+  private lastRunCoinsEarned = -1;
+  private lastEquippedCostume: CostumeId = 'none';
+  private lastUnlockedCostumesKey = 'none';
+  private lastUnlockedCostumesList: CostumeId[] = ['none'];
+  private lastWardrobeRenderKey = '';
+  private lastClimax = false;
+  private lastPeakRatingPct = -1;
+  private lastMvpGag: MvpGagId = 'rookie_feeder';
   private lastCombo = -1;
   private lastTimeDisplay = '';
   private lastSatisfaction = -1;
@@ -478,6 +658,7 @@ export class HudController {
   private kanpeStampEl!: HTMLElement;
   private feverBanner!: HTMLElement;
   private feverText!: HTMLElement;
+  private climaxBanner!: HTMLElement;
   private microEventBanner!: HTMLElement;
   private microEventTitleEl!: HTMLElement;
   private microEventTimerEl!: HTMLElement;
@@ -492,6 +673,7 @@ export class HudController {
   private sandboxToggleBtn!: HTMLButtonElement;
   private sandboxItemBtns = new Map<ItemId, { btn: HTMLButtonElement; nameEl: HTMLElement }>();
   private sandboxFooter!: HTMLElement;
+  private sandboxWardrobeBtn!: HTMLButtonElement;
 
   private umbrellaBtn!: HTMLButtonElement;
   private umbrellaIcon!: HTMLElement;
@@ -502,6 +684,7 @@ export class HudController {
   private titleOverlay!: HTMLElement;
   private titleRefBadge!: HTMLElement;
   private titleHighScoreBadge!: HTMLElement;
+  private titleCoinsBadge!: HTMLElement;
   private titleH1!: HTMLElement;
   private titleSubtitle!: HTMLElement;
   private titleGoalBanner!: HTMLElement;
@@ -512,6 +695,7 @@ export class HudController {
   private stageNumBtns: HTMLButtonElement[] = [];
   private howToPlayBtn!: HTMLButtonElement;
   private encyclopediaBtn!: HTMLButtonElement;
+  private wardrobeBtn!: HTMLButtonElement;
 
   private telopPlate!: HTMLElement;
   private telopMainEl!: HTMLElement;
@@ -527,6 +711,12 @@ export class HudController {
   private resultHighVal!: HTMLElement;
   private resultUnlockedLabel!: HTMLElement;
   private resultUnlockedVal!: HTMLElement;
+  private resultPeakRatingLabel!: HTMLElement;
+  private resultPeakRatingVal!: HTMLElement;
+  private resultCoinsLabel!: HTMLElement;
+  private resultCoinsVal!: HTMLElement;
+  private resultMvpLabel!: HTMLElement;
+  private resultMvpVal!: HTMLElement;
   private resultActionsRow!: HTMLElement;
   private nextStageBtn!: HTMLButtonElement;
   private retryBtn!: HTMLButtonElement;
@@ -537,6 +727,12 @@ export class HudController {
   private encyclopediaCount!: HTMLElement;
   private closeEncyclopediaBtn!: HTMLButtonElement;
   private encyclopediaGrid!: HTMLElement;
+
+  private wardrobeBackdrop!: HTMLElement;
+  private wardrobeTitleEl!: HTMLElement;
+  private wardrobeCoinsPill!: HTMLElement;
+  private closeWardrobeBtn!: HTMLButtonElement;
+  private wardrobeGrid!: HTMLElement;
 
   private guideModalBackdrop!: HTMLElement;
   private guideTitleEl!: HTMLElement;
@@ -585,7 +781,9 @@ export class HudController {
 
   private syncPauseState(phaseOverride?: HudSnapshot['phase']): void {
     const activePhase = phaseOverride ?? this.lastPhase;
-    const shouldPause = activePhase === 'playing' && (this.guideOpen || this.encyclopediaOpen);
+    const shouldPause =
+      activePhase === 'playing' &&
+      (this.guideOpen || this.encyclopediaOpen || this.wardrobeOpen);
     if (shouldPause !== this.isAppPaused) {
       this.isAppPaused = shouldPause;
       this.callbacks.onSetPaused(shouldPause);
@@ -636,6 +834,7 @@ export class HudController {
     this.menuBtn.addEventListener('click', () => {
       this.pendingStart = null;
       this.closeEncyclopedia();
+      this.closeWardrobe();
       if (this.guideOpen) {
         this.guideOpen = false;
         this.guideModalBackdrop.classList.add('is-hidden');
@@ -777,6 +976,9 @@ export class HudController {
     this.feverText = el('span', undefined, '🌈 FEVER ×2');
     this.feverBanner.appendChild(this.feverText);
 
+    // Final-12s Golden Climax Banner (.climax-banner)
+    this.climaxBanner = el('div', 'climax-banner is-hidden', CHROME_COPY.zh.climaxBanner);
+
     // Live Micro-Event Flash Banner (.micro-event-banner)
     this.microEventBanner = el('div', 'micro-event-banner is-hidden');
     this.microEventTitleEl = el('span', 'micro-event-title');
@@ -789,6 +991,7 @@ export class HudController {
     this.stageTopLeftStack.append(
       this.kanpeCard,
       this.feverBanner,
+      this.climaxBanner,
       this.microEventBanner,
       this.screenWipePill
     );
@@ -844,6 +1047,12 @@ export class HudController {
     }
 
     this.sandboxFooter = el('div', 'sandbox-footer');
+    this.sandboxWardrobeBtn = el('button', 'comic-btn btn-coral sandbox-wardrobe-btn');
+    this.sandboxWardrobeBtn.type = 'button';
+    this.sandboxWardrobeBtn.addEventListener('click', () => {
+      this.openWardrobe();
+    });
+    this.sandboxFooter.appendChild(this.sandboxWardrobeBtn);
     this.sandboxDrawer.append(sbHeader, sbGrid, this.sandboxFooter);
 
     // Single reusable #btn-capture-meme button (moved between sandbox & result card so ID stays unique!)
@@ -868,7 +1077,8 @@ export class HudController {
     const badgesRow = el('div', 'title-badges-row');
     this.titleRefBadge = el('span', 'ref-badge', 'Tiny Seed? Sweating Blood?');
     this.titleHighScoreBadge = el('span', 'highscore-badge', 'BEST 0');
-    badgesRow.append(this.titleRefBadge, this.titleHighScoreBadge);
+    this.titleCoinsBadge = el('span', 'coins-badge', '🪙 0');
+    badgesRow.append(this.titleRefBadge, this.titleHighScoreBadge, this.titleCoinsBadge);
 
     this.titleH1 = el('h1', 'title-h1');
     this.titleSubtitle = el('p', 'title-subtitle');
@@ -892,8 +1102,9 @@ export class HudController {
     const stageSelector = el('div', 'stage-selector');
     this.stageSelectorLabel = el('span', 'stage-chip-label');
     stageSelector.appendChild(this.stageSelectorLabel);
-    for (const num of [1, 2, 3]) {
-      const sBtn = el('button', 'stage-num-btn', String(num));
+    for (const num of [1, 2, 3, 4]) {
+      const isSp = num === 4;
+      const sBtn = el('button', isSp ? 'stage-num-btn is-sp' : 'stage-num-btn', isSp ? 'SP' : String(num));
       sBtn.type = 'button';
       if (num === this.selectedStage) sBtn.classList.add('is-selected');
       sBtn.addEventListener('click', () => {
@@ -944,7 +1155,14 @@ export class HudController {
       this.openEncyclopedia();
     });
 
-    secondaryRow.append(this.howToPlayBtn, this.encyclopediaBtn);
+    this.wardrobeBtn = el('button', 'comic-btn btn-coral wardrobe-btn-highlight');
+    this.wardrobeBtn.id = 'btn-wardrobe';
+    this.wardrobeBtn.type = 'button';
+    this.wardrobeBtn.addEventListener('click', () => {
+      this.openWardrobe();
+    });
+
+    secondaryRow.append(this.howToPlayBtn, this.encyclopediaBtn, this.wardrobeBtn);
     actionsDock.append(primaryRow, submodesRow, secondaryRow);
     this.titleOverlay.append(titleHeader, actionsDock);
 
@@ -974,6 +1192,26 @@ export class HudController {
     this.resultUnlockedVal = unlockedStat.val;
     statsGrid.append(scoreStat.box, highStat.box, unlockedStat.box);
 
+    // Post-Show TV Ratings, Coins Earned & MVP Gag Trophy Row
+    const highlightsRow = el('div', 'result-highlights-row');
+    const makeHighlight = (cls: string, initial: string): { box: HTMLElement; label: HTMLElement; val: HTMLElement } => {
+      const box = el('div', `result-highlight-chip ${cls}`);
+      const label = el('div', 'result-highlight-label');
+      const val = el('div', 'result-highlight-val', initial);
+      box.append(label, val);
+      return { box, label, val };
+    };
+    const ratingHi = makeHighlight('chip-rating', '📺 0.0%');
+    const coinsHi = makeHighlight('chip-coins', '+🪙 0');
+    const mvpHi = makeHighlight('chip-mvp', '🏆 -');
+    this.resultPeakRatingLabel = ratingHi.label;
+    this.resultPeakRatingVal = ratingHi.val;
+    this.resultCoinsLabel = coinsHi.label;
+    this.resultCoinsVal = coinsHi.val;
+    this.resultMvpLabel = mvpHi.label;
+    this.resultMvpVal = mvpHi.val;
+    highlightsRow.append(ratingHi.box, coinsHi.box, mvpHi.box);
+
     this.resultActionsRow = el('div', 'result-actions-row');
     this.nextStageBtn = el('button', 'comic-btn btn-matcha');
     this.nextStageBtn.id = 'btn-next-stage';
@@ -1000,6 +1238,7 @@ export class HudController {
       this.resultRankStamp,
       this.resultTitle,
       statsGrid,
+      highlightsRow,
       this.resultActionsRow
     );
     this.resultBackdrop.appendChild(resultCard);
@@ -1027,6 +1266,33 @@ export class HudController {
     this.encyclopediaGrid = el('div', 'encyclopedia-grid');
     encModal.append(encHeader, this.encyclopediaGrid);
     this.encyclopediaBackdrop.appendChild(encModal);
+
+    // Costume Wardrobe Modal (mounted directly in #ui-root to avoid stage overflow clipping)
+    this.wardrobeBackdrop = el('div', 'wardrobe-backdrop is-hidden');
+    this.wardrobeBackdrop.id = 'wardrobe-modal';
+    this.wardrobeBackdrop.setAttribute('role', 'dialog');
+    this.wardrobeBackdrop.setAttribute('aria-modal', 'true');
+    this.wardrobeBackdrop.addEventListener('click', (evt) => {
+      if (evt.target === this.wardrobeBackdrop) {
+        this.closeWardrobe();
+      }
+    });
+    const wardrobeModal = el('div', 'wardrobe-modal');
+    const wardrobeHeader = el('div', 'wardrobe-header');
+    const wardrobeTitleWrap = el('div', 'wardrobe-title-wrap');
+    this.wardrobeTitleEl = el('h2', 'wardrobe-title', CHROME_COPY.zh.wardrobeTitle);
+    this.wardrobeCoinsPill = el('span', 'coins-badge wardrobe-coins-pill', '🪙 0');
+    wardrobeTitleWrap.append(this.wardrobeTitleEl, this.wardrobeCoinsPill);
+
+    this.closeWardrobeBtn = el('button', 'comic-btn btn-vermilion icon-btn wardrobe-close-btn');
+    this.closeWardrobeBtn.id = 'btn-close-wardrobe';
+    this.closeWardrobeBtn.type = 'button';
+    this.closeWardrobeBtn.addEventListener('click', () => this.closeWardrobe());
+    wardrobeHeader.append(wardrobeTitleWrap, this.closeWardrobeBtn);
+
+    this.wardrobeGrid = el('div', 'wardrobe-grid');
+    wardrobeModal.append(wardrobeHeader, this.wardrobeGrid);
+    this.wardrobeBackdrop.appendChild(wardrobeModal);
 
     // Visual 4-Panel "How to Play" Comic Guide Modal (mounted directly in #ui-root to avoid stage overflow clipping)
     this.guideModalBackdrop = el('div', 'guide-backdrop is-hidden');
@@ -1102,13 +1368,23 @@ export class HudController {
     this.telopPlate.append(this.telopMainEl, this.telopSubEl);
     telopBar.appendChild(this.telopPlate);
 
-    this.rootEl.append(topBar, this.stageOverlay, telopBar, this.guideModalBackdrop);
+    this.rootEl.append(
+      topBar,
+      this.stageOverlay,
+      telopBar,
+      this.wardrobeBackdrop,
+      this.guideModalBackdrop
+    );
   }
 
   private openEncyclopedia(): void {
     if (this.guideOpen) {
       this.guideOpen = false;
       this.guideModalBackdrop.classList.add('is-hidden');
+    }
+    if (this.wardrobeOpen) {
+      this.wardrobeOpen = false;
+      this.wardrobeBackdrop.classList.add('is-hidden');
     }
     this.encyclopediaOpen = true;
     this.encyclopediaBackdrop.classList.remove('is-hidden');
@@ -1126,10 +1402,41 @@ export class HudController {
     this.syncPauseState();
   }
 
+  private openWardrobe(): void {
+    if (this.guideOpen) {
+      this.guideOpen = false;
+      this.guideModalBackdrop.classList.add('is-hidden');
+    }
+    if (this.encyclopediaOpen) {
+      this.encyclopediaOpen = false;
+      this.encyclopediaBackdrop.classList.add('is-hidden');
+    }
+    this.wardrobeOpen = true;
+    this.wardrobeBackdrop.classList.remove('is-hidden');
+    this.renderWardrobe(
+      this.lastLang ?? 'zh',
+      Math.max(0, this.lastCoins),
+      this.lastEquippedCostume,
+      this.lastUnlockedCostumesList
+    );
+    this.syncPauseState();
+  }
+
+  private closeWardrobe(): void {
+    if (!this.wardrobeOpen) return;
+    this.wardrobeOpen = false;
+    this.wardrobeBackdrop.classList.add('is-hidden');
+    this.syncPauseState();
+  }
+
   private openGuide(): void {
     if (this.encyclopediaOpen) {
       this.encyclopediaOpen = false;
       this.encyclopediaBackdrop.classList.add('is-hidden');
+    }
+    if (this.wardrobeOpen) {
+      this.wardrobeOpen = false;
+      this.wardrobeBackdrop.classList.add('is-hidden');
     }
     this.guideOpen = true;
     this.guideModalBackdrop.classList.remove('is-hidden');
@@ -1167,11 +1474,13 @@ export class HudController {
     this.satisfactionLabelEl.textContent = ui.satisfactionLabel;
     this.bloodLabelEl.textContent = ui.bloodSweatLabel;
     this.wipeBadge.textContent = chrome.liveTvBadge;
+    this.climaxBanner.textContent = chrome.climaxBanner;
 
     this.sandboxTitle.textContent = chrome.paletteTitle;
     this.sandboxToggleBtn.textContent = this.sandboxCollapsed
       ? chrome.pickItemsCollapsed
       : chrome.hidePalette;
+    this.sandboxWardrobeBtn.textContent = chrome.wardrobeBtn;
     for (const itemId of ALL_ITEM_IDS) {
       const entry = this.sandboxItemBtns.get(itemId);
       if (!entry) continue;
@@ -1192,16 +1501,23 @@ export class HudController {
     this.stageSelectorLabel.textContent = chrome.stageSelectLabel;
     this.howToPlayBtn.textContent = ui.howToPlayBtn;
     this.encyclopediaBtn.textContent = ui.encyclopediaBtn;
+    this.wardrobeBtn.textContent = chrome.wardrobeBtn;
 
     this.resultScoreLabel.textContent = ui.scoreLabel;
     this.resultHighLabel.textContent = chrome.highScoreLabel;
     this.resultUnlockedLabel.textContent = chrome.unlockedLabel;
+    this.resultPeakRatingLabel.textContent = chrome.peakRatingLabel;
+    this.resultCoinsLabel.textContent = chrome.coinsEarnedLabel;
+    this.resultMvpLabel.textContent = chrome.mvpGagLabel;
     this.nextStageBtn.textContent = ui.nextStage;
     this.retryBtn.textContent = ui.retry;
     this.menuEndBtn.textContent = ui.backToMenu;
 
     this.encyclopediaTitle.textContent = chrome.encyclopediaTitle;
     this.closeEncyclopediaBtn.textContent = `✕ ${chrome.closeLabel}`;
+
+    this.wardrobeTitleEl.textContent = chrome.wardrobeTitle;
+    this.closeWardrobeBtn.textContent = `✕ ${chrome.closeLabel}`;
 
     this.guideTitleEl.textContent = ui.guideTitle;
     this.guideSubtitleEl.textContent = ui.guideSubtitle;
@@ -1250,6 +1566,79 @@ export class HudController {
     }
   }
 
+  private renderWardrobe(
+    lang: Language,
+    coins: number,
+    equippedCostume: CostumeId,
+    unlockedCostumes: CostumeId[]
+  ): void {
+    const safeCoins = Math.max(0, Math.floor(coins));
+    const unlockedSet = new Set<CostumeId>(unlockedCostumes);
+    unlockedSet.add('none');
+    const unlockedKey = Array.from(unlockedSet).sort().join(',');
+    const key = `${lang}|${safeCoins}|${equippedCostume}|${unlockedKey}`;
+    if (key === this.lastWardrobeRenderKey) return;
+    this.lastWardrobeRenderKey = key;
+
+    const chrome = CHROME_COPY[lang];
+    this.wardrobeCoinsPill.textContent = `🪙 ${safeCoins.toLocaleString()}`;
+    this.wardrobeGrid.innerHTML = '';
+
+    const catalog = getCostumeCatalog(lang);
+    for (const item of catalog) {
+      const isUnlocked = item.price === 0 || unlockedSet.has(item.id);
+      const isEquipped = equippedCostume === item.id;
+      const canAfford = safeCoins >= item.price;
+
+      const cardClasses = ['costume-card'];
+      if (isEquipped) cardClasses.push('is-equipped');
+      else if (!isUnlocked) cardClasses.push('is-locked');
+
+      const card = el('article', cardClasses.join(' '));
+      const top = el('div', 'costume-card-top');
+      const priceLabel = item.price === 0 ? chrome.wardrobeFree : `🪙 ${item.price}`;
+      const priceBadge = el(
+        'span',
+        item.price === 0 ? 'costume-price-badge is-free' : 'costume-price-badge',
+        priceLabel
+      );
+      const iconBadge = el('span', 'costume-icon-badge', item.icon);
+      top.append(iconBadge, priceBadge);
+
+      const illus = el('div', 'costume-illus');
+      illus.innerHTML = buildCostumeSvg(item.id);
+
+      const name = el('h3', 'costume-name', item.name);
+      const desc = el('p', 'costume-desc', item.desc);
+
+      const actionBtn = el('button', 'comic-btn wardrobe-action-btn');
+      actionBtn.type = 'button';
+      if (isEquipped) {
+        actionBtn.classList.add('btn-matcha', 'is-equipped');
+        actionBtn.textContent = chrome.wardrobeEquipped;
+      } else if (isUnlocked) {
+        actionBtn.classList.add('btn-cyan');
+        actionBtn.textContent = chrome.wardrobeEquip;
+      } else if (canAfford) {
+        actionBtn.classList.add('btn-yuzu');
+        actionBtn.textContent = `🪙 ${item.price} ${chrome.wardrobeUnlockSuffix}`;
+      } else {
+        actionBtn.classList.add('is-locked-btn');
+        actionBtn.textContent = `🪙 ${item.price} ${chrome.wardrobeUnlockSuffix}`;
+        actionBtn.disabled = true;
+        actionBtn.setAttribute('aria-disabled', 'true');
+      }
+
+      actionBtn.addEventListener('click', () => {
+        if (actionBtn.disabled) return;
+        this.callbacks.onSelectCostume(item.id);
+      });
+
+      card.append(top, illus, name, desc, actionBtn);
+      this.wardrobeGrid.appendChild(card);
+    }
+  }
+
   public sync(snapshot: HudSnapshot): void {
     const langChanged = snapshot.lang !== this.lastLang;
     const phaseChanged = snapshot.phase !== this.lastPhase;
@@ -1272,6 +1661,10 @@ export class HudController {
       if (isPlaying && this.encyclopediaOpen) {
         this.encyclopediaOpen = false;
         this.encyclopediaBackdrop.classList.add('is-hidden');
+      }
+      if ((isPlaying || isResult) && this.wardrobeOpen) {
+        this.wardrobeOpen = false;
+        this.wardrobeBackdrop.classList.add('is-hidden');
       }
       this.syncPauseState(snapshot.phase);
     }
@@ -1306,7 +1699,9 @@ export class HudController {
           ? 'SANDBOX'
           : snapshot.mode === 'endless'
             ? 'ENDLESS'
-            : `${chrome.stageShort}${snapshot.stageNumber}`;
+            : snapshot.stageNumber === 4
+              ? `${chrome.stageShort}SP`
+              : `${chrome.stageShort}${snapshot.stageNumber}`;
     }
 
     // Timer
@@ -1344,6 +1739,40 @@ export class HudController {
     if (langChanged || snapshot.highScore !== this.lastHighScore) {
       this.titleHighScoreBadge.textContent = `${chrome.highScoreLabel} ${snapshot.highScore.toLocaleString()}`;
       this.lastHighScore = snapshot.highScore;
+    }
+
+    // Coins wallet & Costume Wardrobe state
+    const coins = Math.max(0, Math.floor(snapshot.coins ?? 0));
+    const coinsChanged = coins !== this.lastCoins;
+    if (coinsChanged) {
+      const formattedCoins = `🪙 ${coins.toLocaleString()}`;
+      this.titleCoinsBadge.textContent = formattedCoins;
+      this.wardrobeCoinsPill.textContent = formattedCoins;
+      this.lastCoins = coins;
+    }
+
+    const equippedCostume: CostumeId = snapshot.equippedCostume ?? 'none';
+    const equippedChanged = equippedCostume !== this.lastEquippedCostume;
+    const rawUnlockedCostumes: CostumeId[] = snapshot.unlockedCostumes?.length
+      ? snapshot.unlockedCostumes
+      : ['none'];
+    const unlockedCostumesSet = new Set<CostumeId>(rawUnlockedCostumes);
+    unlockedCostumesSet.add('none');
+    const unlockedCostumesList = Array.from(unlockedCostumesSet);
+    const unlockedCostumesKey = unlockedCostumesList.slice().sort().join(',');
+    const unlockedCostumesChanged = unlockedCostumesKey !== this.lastUnlockedCostumesKey;
+    if (equippedChanged) {
+      this.lastEquippedCostume = equippedCostume;
+    }
+    if (unlockedCostumesChanged) {
+      this.lastUnlockedCostumesKey = unlockedCostumesKey;
+      this.lastUnlockedCostumesList = unlockedCostumesList;
+    }
+    if (
+      this.wardrobeOpen &&
+      (langChanged || coinsChanged || equippedChanged || unlockedCostumesChanged)
+    ) {
+      this.renderWardrobe(snapshot.lang, coins, equippedCostume, unlockedCostumesList);
     }
 
     // Combo
@@ -1470,6 +1899,16 @@ export class HudController {
       this.lastFeverSec = feverSec;
     }
 
+    // Final-12s Golden Climax Banner (.climax-banner)
+    const showClimax = isPlaying && Boolean(snapshot.isClimax);
+    if (showClimax !== this.lastClimax || phaseChanged || langChanged) {
+      this.climaxBanner.classList.toggle('is-hidden', !showClimax);
+      if (showClimax) {
+        this.climaxBanner.textContent = chrome.climaxBanner;
+      }
+      this.lastClimax = showClimax;
+    }
+
     // Live Micro-Event Flash Banner (.micro-event-banner)
     const rawEvent = snapshot.activeEvent;
     const activeEvent: ActiveMicroEvent | 'none' =
@@ -1578,7 +2017,18 @@ export class HudController {
     }
 
     // Result Modal Content
-    if (isResult && (phaseChanged || langChanged || scoreChanged || unlockedChanged)) {
+    const runCoinsEarned = Math.max(0, Math.floor(snapshot.runCoinsEarned ?? 0));
+    const peakRatingPct = Math.max(0, Math.min(100, snapshot.peakRatingPct ?? 0));
+    const mvpGag: MvpGagId = snapshot.mvpGag ?? 'rookie_feeder';
+    const resultHighlightsChanged =
+      runCoinsEarned !== this.lastRunCoinsEarned ||
+      Math.abs(peakRatingPct - this.lastPeakRatingPct) >= 0.05 ||
+      mvpGag !== this.lastMvpGag;
+
+    if (
+      isResult &&
+      (phaseChanged || langChanged || scoreChanged || unlockedChanged || resultHighlightsChanged)
+    ) {
       const isClear = snapshot.phase === 'stage_clear';
       const rank = computeRank(snapshot);
       this.resultBannerTag.textContent = isClear ? 'STAGE CLEAR' : 'GAME OVER';
@@ -1589,10 +2039,16 @@ export class HudController {
       this.resultScoreVal.textContent = snapshot.score.toLocaleString();
       this.resultHighVal.textContent = snapshot.highScore.toLocaleString();
       this.resultUnlockedVal.textContent = `${snapshot.unlockedMoods.length} / 13`;
+      this.resultPeakRatingVal.textContent = `📺 ${peakRatingPct.toFixed(1)}%`;
+      this.resultCoinsVal.textContent = `+🪙 ${runCoinsEarned.toLocaleString()}`;
+      this.resultMvpVal.textContent = `🏆 ${getMvpGagTitle(snapshot.lang, mvpGag)}`;
       this.nextStageBtn.classList.toggle(
         'is-hidden',
-        !(isClear && snapshot.mode === 'variety' && snapshot.stageNumber < 3)
+        !(isClear && snapshot.mode === 'variety' && snapshot.stageNumber < 4)
       );
+      this.lastRunCoinsEarned = runCoinsEarned;
+      this.lastPeakRatingPct = peakRatingPct;
+      this.lastMvpGag = mvpGag;
     }
 
     this.lastPhase = snapshot.phase;

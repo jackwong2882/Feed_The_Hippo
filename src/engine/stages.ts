@@ -82,6 +82,32 @@ export const STAGES: StageConfig[] = [
     hippoMoveAmp: 205,
     hippoMoveSpeed: 1.85,
   },
+  {
+    // Stage 4 (SP): Grand Finale Prime-Time Special — turbo belt, rapid hazards & climax rush
+    stageNumber: 4,
+    durationSec: 80,
+    targetScore: 8500,
+    itemWeights: {
+      watermelon: 18,
+      cabbage: 11,
+      pumpkin: 10,
+      onigiri: 10,
+      tiny_seed: 20,
+      toothbrush: 11,
+      smartphone: 13,
+      wasabi: 12,
+      lemon: 11,
+      balloon: 11,
+      rock: 9,
+      golden_melon: 7,
+    },
+    fakeOutChance: 0.28,
+    tailHazardIntervalSec: 12.5,
+    conveyorSpeed: 82,
+    dietCravingChance: 0.30,
+    hippoMoveAmp: 225,
+    hippoMoveSpeed: 2.05,
+  },
 ];
 
 export const ENDLESS_STAGE_CONFIG: StageConfig = {

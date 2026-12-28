@@ -131,6 +131,10 @@ const REQUIRED_DOM_IDS = [
   'btn-next-stage',
   'btn-retry',
   'btn-menu-end',
+  // Wave-7 v5.0 Costume Wardrobe IDs
+  'btn-wardrobe',
+  'wardrobe-modal',
+  'btn-close-wardrobe',
 ];
 
 const NEW_UI_TEXT_KEYS = [
@@ -1224,11 +1228,11 @@ await check('12. Director Kanpe Missions & Mobile Stack: 8 missions, trilingual 
     if (!css.includes(`.${cls}`)) missing.push(`styles.css missing .${cls}`);
   }
   if (
-    !/stageTopLeftStack\.append\(\s*this\.kanpeCard,\s*this\.feverBanner,\s*this\.microEventBanner,\s*this\.screenWipePill\s*\)/.test(
+    !/stageTopLeftStack\.append\(\s*this\.kanpeCard,\s*this\.feverBanner,\s*this\.climaxBanner,\s*this\.microEventBanner,\s*this\.screenWipePill\s*\)/.test(
       hud
     )
   ) {
-    missing.push('HudController.ts .stage-top-left-stack must wrap kanpeCard, feverBanner, microEventBanner, screenWipePill');
+    missing.push('HudController.ts .stage-top-left-stack must wrap kanpeCard, feverBanner, climaxBanner, microEventBanner, screenWipePill');
   }
 
   // Balanced CSS braces across entire styles.css
@@ -1599,6 +1603,615 @@ await check('12. Director Kanpe Missions & Mobile Stack: 8 missions, trilingual 
     assert.ok(fillTexts.includes('6.0K'), 'Expected BystanderRenderer live badge on desktop landscape frame');
 
     return `8 Kanpe missions + 3 voice lines + .stage-top-left-stack/.kanpe-card + mobile polish + runtime NPC bonk & Kanpe (${kanpeRewardText}, ${kanpeTimerText}, saveDepth=0)`;
+  } finally {
+    if (origPerformanceNow) {
+      globalThis.performance = { now: origPerformanceNow };
+    }
+  }
+});
+
+const COSTUME_IDS = [
+  'none',
+  'school_cap',
+  'chonmage',
+  'maid_headband',
+  'gold_chain',
+  'king_crown',
+];
+
+const EXPECTED_COSTUME_PRICES = {
+  none: 0,
+  school_cap: 250,
+  chonmage: 450,
+  maid_headband: 650,
+  gold_chain: 900,
+  king_crown: 1400,
+};
+
+const DANMAKU_CATEGORIES = [
+  'idle_chat',
+  'good_food',
+  'tiny_seed',
+  'wig_burned',
+  'phone_stolen',
+  'mega_gulp',
+  'harisen_save',
+  'sneeze_mess',
+  'tail_mud',
+  'mission_clear',
+  'climax_fever',
+];
+
+const MVP_GAG_IDS = [
+  'burn_tanaka_wig',
+  'steal_influencer_phone',
+  'tiny_seed_snipe',
+  'harisen_air_save',
+  'hamster_mega_gulp',
+  'nostril_sneeze_blast',
+  'overstuff_gatling',
+  'collateral_bystander',
+  'sparkle_heartthrob',
+  'rookie_feeder',
+];
+
+const V5_VOICE_EVENTS = ['harisen_save', 'climax_rush', 'costume_equip'];
+
+// 13. ShowtimeOverlayRenderer, Costumes, Danmaku & Stage 4 SP
+await check('13. ShowtimeOverlayRenderer, 6 Costumes, 11 Danmaku pools, 10 MVP gags & Stage 4 SP verified', () => {
+  const types = read('src/types.ts');
+  const showtime = read('src/hippo/ShowtimeOverlayRenderer.ts');
+  const locales = read('src/i18n/locales.ts');
+  const hud = read('src/ui/HudController.ts');
+  const engine = read('src/engine/GameEngine.ts');
+  const stages = read('src/engine/stages.ts');
+  const missing = [];
+
+  // A. ShowtimeOverlayRenderer exports & methods
+  if (!/export\s+const\s+COSTUME_PRICES\b/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing export const COSTUME_PRICES');
+  }
+  if (!/export\s+const\s+ALL_COSTUME_IDS\b/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing export const ALL_COSTUME_IDS');
+  }
+  if (!/export\s+class\s+ShowtimeOverlayRenderer\b/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing export class ShowtimeOverlayRenderer');
+  }
+  for (const method of [
+    'reset',
+    'update',
+    'spawnDanmaku',
+    'renderSpotlightsAndDanmaku',
+    'renderHippoCostume',
+    'renderBouncedSmashRing',
+  ]) {
+    if (!new RegExp(`\\b${method}\\s*\\(`).test(showtime)) {
+      missing.push(`ShowtimeOverlayRenderer.ts missing method ${method}()`);
+    }
+  }
+  if (!showtime.includes('tail_propeller')) {
+    missing.push("ShowtimeOverlayRenderer.ts must skip drawing costume on 'tail_propeller'");
+  }
+  if (!/LANES\s*=\s*\[\s*20\s*,\s*42\s*,\s*64\s*\]/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing Danmaku lanes [20, 42, 64]');
+  }
+  if (!/MAX_DANMAKU\s*=\s*14\b/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing MAX_DANMAKU = 14');
+  }
+
+  // Balanced ctx.save() / ctx.restore()
+  const saves = (showtime.match(/\bctx\.save\s*\(/g) || []).length;
+  const restores = (showtime.match(/\bctx\.restore\s*\(/g) || []).length;
+  assert.equal(
+    saves,
+    restores,
+    `ShowtimeOverlayRenderer.ts has unbalanced ctx.save (${saves}) vs ctx.restore (${restores})`
+  );
+
+  // B. All 6 CostumeIds across types.ts, ShowtimeOverlayRenderer.ts, locales.ts, HudController.ts & price table
+  for (const id of COSTUME_IDS) {
+    if (!types.includes(`'${id}'`)) missing.push(`types.ts missing CostumeId '${id}'`);
+    if (!showtime.includes(`'${id}'`)) missing.push(`ShowtimeOverlayRenderer.ts missing CostumeId '${id}'`);
+    if (!locales.includes(`'${id}'`)) missing.push(`locales.ts missing CostumeId '${id}'`);
+    if (!hud.includes(`'${id}'`)) missing.push(`HudController.ts missing CostumeId '${id}'`);
+    const price = EXPECTED_COSTUME_PRICES[id];
+    if (!new RegExp(`\\b${id}\\s*:\\s*${price}\\b`).test(showtime)) {
+      missing.push(`ShowtimeOverlayRenderer.ts COSTUME_PRICES.${id} should be ${price}`);
+    }
+  }
+
+  // C. All 11 DanmakuCategory pools across types.ts, locales.ts (zh/ja/en) & GameEngine.ts
+  for (const cat of DANMAKU_CATEGORIES) {
+    if (!types.includes(`'${cat}'`)) missing.push(`types.ts missing DanmakuCategory '${cat}'`);
+    const locOcc = (locales.match(new RegExp(`\\b${cat}\\s*:`, 'g')) || []).length;
+    if (locOcc < 3) {
+      missing.push(`locales.ts missing DanmakuCategory '${cat}' across zh/ja/en (found ${locOcc})`);
+    }
+    if (!engine.includes(`'${cat}'`)) missing.push(`GameEngine.ts missing DanmakuCategory '${cat}'`);
+  }
+
+  // D. All 10 MvpGagId titles across types.ts, locales.ts (zh/ja/en) & GameEngine.ts
+  for (const gag of MVP_GAG_IDS) {
+    if (!types.includes(`'${gag}'`)) missing.push(`types.ts missing MvpGagId '${gag}'`);
+    const locOcc = (locales.match(new RegExp(`\\b${gag}\\s*:`, 'g')) || []).length;
+    if (locOcc < 3) {
+      missing.push(`locales.ts missing MvpGagId '${gag}' across zh/ja/en (found ${locOcc})`);
+    }
+    if (!engine.includes(`'${gag}'`)) missing.push(`GameEngine.ts missing MvpGagId '${gag}'`);
+  }
+
+  // E. Exported v5 i18n helpers & 3 new GagVoiceEvent lines
+  for (const fnName of ['getAirSmashTag', 'getCostumeCatalog', 'getDanmakuComments', 'getMvpGagTitle']) {
+    if (!new RegExp(`export\\s+function\\s+${fnName}\\s*\\(`).test(locales)) {
+      missing.push(`locales.ts missing exported ${fnName}()`);
+    }
+  }
+  for (const voiceEv of V5_VOICE_EVENTS) {
+    if (!locales.includes(`'${voiceEv}'`)) missing.push(`locales.ts missing GagVoiceEvent '${voiceEv}'`);
+    const locOcc = (locales.match(new RegExp(`\\b${voiceEv}\\s*:`, 'g')) || []).length;
+    if (locOcc < 3) {
+      missing.push(`locales.ts missing voice line '${voiceEv}' across zh/ja/en (found ${locOcc})`);
+    }
+    if (!engine.includes(`'${voiceEv}'`)) missing.push(`GameEngine.ts missing voice trigger '${voiceEv}'`);
+  }
+
+  // F. Stage 4 SP in src/engine/stages.ts (80s, targetScore: 8500)
+  const stage4Match = stages.match(/stageNumber\s*:\s*4\b[\s\S]{0,220}?targetScore\s*:\s*8500\b/);
+  if (!stage4Match || !/durationSec\s*:\s*80\b/.test(stage4Match[0])) {
+    missing.push('src/engine/stages.ts missing Stage 4 SP (stageNumber: 4, durationSec: 80, targetScore: 8500)');
+  }
+  if (!locales.includes('最終回SP') || !locales.includes('FINALE SP')) {
+    missing.push('src/i18n/locales.ts missing Stage 4 SP trilingual title');
+  }
+
+  assert.equal(missing.length, 0, missing.join('; '));
+  return `ShowtimeOverlayRenderer save/restore=${saves}/${restores}, 6 costumes, 11 Danmaku pools, 10 MVP gags, 3 voice events & Stage 4 SP OK`;
+});
+
+// 14. Coins, Harisen Mid-Air Smash, Golden Climax & Post-Show MVP Runtime Sim
+await check('14. Coins, Harisen smash, Golden Climax, Wardrobe UI & v5.0 runtime bundle simulation', async () => {
+  const engine = read('src/engine/GameEngine.ts');
+  const hud = read('src/ui/HudController.ts');
+  const css = read('src/ui/styles.css');
+  const missing = [];
+
+  // A. Engine v5.0 mechanics
+  for (const sym of [
+    'awardCoins',
+    'selectCostume',
+    'nonSmashableUids',
+    'isClimax',
+    'peakRatingPct',
+    'mvpGag',
+    'hitstopTimer',
+    'triggerHaptic',
+    'renderHippoCostume',
+    'renderSpotlightsAndDanmaku',
+    'renderBouncedSmashRing',
+    'harisen_air_save',
+    'harisen_save',
+  ]) {
+    if (!engine.includes(sym)) missing.push(`GameEngine.ts missing '${sym}'`);
+  }
+  if (!/CLIMAX_WINDOW_SEC\s*=\s*12(?:\.0)?\b/.test(engine)) {
+    missing.push('GameEngine.ts missing CLIMAX_WINDOW_SEC = 12');
+  }
+  if (!/this\.isClimax\s*\?\s*1\.5\s*:\s*1\b/.test(engine)) {
+    missing.push('GameEngine.ts missing 1.5x Golden Climax score multiplier');
+  }
+  if (!/this\.isClimax\s*\?\s*1\.6\s*:\s*1(?:\.0)?\b/.test(engine)) {
+    missing.push('GameEngine.ts missing 1.6x Golden Climax cooldown multiplier');
+  }
+  if (!/HITSTOP_DURATION_SEC\s*=\s*0\.045\b/.test(engine)) {
+    missing.push('GameEngine.ts missing HITSTOP_DURATION_SEC = 0.045');
+  }
+
+  // B. HUD & CSS v5.0 controls
+  for (const cls of ['.climax-banner', '.coins-badge', '.result-highlights-row']) {
+    if (!css.includes(cls)) missing.push(`styles.css missing ${cls}`);
+    if (!hud.includes(cls.slice(1))) missing.push(`HudController.ts missing ${cls}`);
+  }
+  if (!hud.includes('wardrobe-modal') || !css.includes('#wardrobe-modal')) {
+    missing.push('Missing #wardrobe-modal in HudController.ts or styles.css');
+  }
+  const wardrobeGridBlock = css.match(/\.wardrobe-grid\s*\{([^}]*)\}/);
+  if (
+    !wardrobeGridBlock ||
+    !/touch-action\s*:\s*pan-y\b/.test(wardrobeGridBlock[1]) ||
+    !/overscroll-behavior\s*:\s*contain\b/.test(wardrobeGridBlock[1])
+  ) {
+    missing.push('styles.css .wardrobe-grid must declare touch-action: pan-y and overscroll-behavior: contain');
+  }
+  if (!/4\s*:\s*8500\b/.test(hud)) {
+    missing.push('HudController.ts STAGE_THRESHOLDS missing 4: 8500');
+  }
+  if (!/stageNumber\s*<\s*4\b/.test(hud)) {
+    missing.push('HudController.ts #btn-next-stage must remain enabled for stageNumber < 4');
+  }
+  if (!hud.includes("'SP'") || !hud.includes('stage-num-btn is-sp')) {
+    missing.push('HudController.ts missing Stage 4 SP selector button');
+  }
+
+  assert.equal(missing.length, 0, missing.join('; '));
+
+  // C. Isolated runtime simulation of compiled production bundle (Wardrobe, Coins, Stage 4 SP, Danmaku, Costume & Golden Climax)
+  let saveDepth = 0;
+  const fillTexts = [];
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const mockCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'save') return () => { saveDepth += 1; };
+        if (prop === 'restore') {
+          return () => {
+            saveDepth -= 1;
+            if (saveDepth < 0) throw new Error('ctx.restore() underflow in v5 runtime sim!');
+          };
+        }
+        if (prop === 'scale') {
+          return (sx, sy) => {
+            const ratio = Math.abs(sx) / Math.max(1e-6, Math.abs(sy));
+            if (ratio > 1.25 || ratio < 0.8) {
+              throw new Error(`Non-uniform canvas distortion detected: ctx.scale(${sx}, ${sy})`);
+            }
+          };
+        }
+        if (prop === 'fillText') return (s) => { fillTexts.push(String(s)); };
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => grad;
+        if (prop === 'measureText') return (s) => ({ width: String(s).length * 9 });
+        return noop;
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+
+  let viewW = 390;
+  let viewH = 844;
+  let canvasRect = { left: 6, top: 80, width: 378, height: 704 };
+
+  class MockElement {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.id = '';
+      this.className = '';
+      this.textContent = '';
+      this._innerHTML = '';
+      this.style = {};
+      this.dataset = {};
+      this.attributes = new Map();
+      this.children = [];
+      this.parentElement = null;
+      this.listeners = new Map();
+      this.offsetWidth = 100;
+      this.disabled = false;
+      const self = this;
+      this.classList = {
+        _set() {
+          return new Set(self.className.split(/\s+/).filter(Boolean));
+        },
+        _sync(s) {
+          self.className = [...s].join(' ');
+        },
+        add(...cls) {
+          const s = this._set();
+          cls.forEach((c) => s.add(c));
+          this._sync(s);
+        },
+        remove(...cls) {
+          const s = this._set();
+          cls.forEach((c) => s.delete(c));
+          this._sync(s);
+        },
+        toggle(c, force) {
+          const s = this._set();
+          const on = force !== undefined ? Boolean(force) : !s.has(c);
+          if (on) s.add(c);
+          else s.delete(c);
+          this._sync(s);
+          return on;
+        },
+        contains(c) {
+          return this._set().has(c);
+        },
+      };
+    }
+    set innerHTML(v) {
+      this._innerHTML = v;
+      if (v === '') this.children = [];
+    }
+    get innerHTML() {
+      return this._innerHTML;
+    }
+    appendChild(child) {
+      if (child.parentElement) {
+        child.parentElement.children = child.parentElement.children.filter((c) => c !== child);
+      }
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) {
+      nodes.forEach((n) => {
+        if (typeof n === 'object' && n) this.appendChild(n);
+      });
+    }
+    insertBefore(node, ref) {
+      if (node.parentElement) {
+        node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
+      }
+      node.parentElement = this;
+      const idx = this.children.indexOf(ref);
+      if (idx >= 0) this.children.splice(idx, 0, node);
+      else this.children.push(node);
+      return node;
+    }
+    removeChild(child) {
+      this.children = this.children.filter((c) => c !== child);
+      child.parentElement = null;
+      return child;
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+    }
+    getAttribute(k) {
+      return this.attributes.get(k) ?? null;
+    }
+    closest(sel) {
+      if (sel === '#app') {
+        let cur = this;
+        while (cur) {
+          if (cur.id === 'app') return cur;
+          cur = cur.parentElement;
+        }
+      }
+      return null;
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    removeEventListener(type, fn) {
+      if (!this.listeners.has(type)) return;
+      this.listeners.set(
+        type,
+        this.listeners.get(type).filter((f) => f !== fn)
+      );
+    }
+    dispatchEvent(evt) {
+      evt.target = evt.target ?? this;
+      for (const fn of this.listeners.get(evt.type) || []) fn(evt);
+    }
+    click() {
+      this.dispatchEvent({ type: 'click', target: this, preventDefault: noop });
+    }
+    setPointerCapture() {}
+  }
+
+  class HTMLCanvasElement extends MockElement {
+    constructor() {
+      super('canvas');
+      this.width = 960;
+      this.height = 600;
+    }
+    getContext(kind) {
+      return kind === '2d' ? mockCtx : null;
+    }
+    getBoundingClientRect() {
+      return canvasRect;
+    }
+    toDataURL() {
+      return 'data:image/png;base64,AA==';
+    }
+  }
+
+  const findAll = (root, pred, out = []) => {
+    if (pred(root)) out.push(root);
+    for (const c of root.children) findAll(c, pred, out);
+    return out;
+  };
+  const hasClass = (el, cls) => el.className.split(/\s+/).includes(cls);
+
+  const appEl = new MockElement('div');
+  appEl.id = 'app';
+  appEl.className = 'is-title';
+  const canvasEl = new HTMLCanvasElement();
+  canvasEl.id = 'game-canvas';
+  const uiRootEl = new MockElement('div');
+  uiRootEl.id = 'ui-root';
+  const bodyEl = new MockElement('body');
+  appEl.append(canvasEl, uiRootEl);
+  bodyEl.appendChild(appEl);
+
+  let rafQueue = [];
+  const flushFrame = (ts) => {
+    const batch = rafQueue;
+    rafQueue = [];
+    for (const cb of batch) cb(ts);
+  };
+
+  const winListeners = new Map();
+  const storage = new Map([
+    ['kaba_taro_guide_seen_v2', '1'],
+    [
+      'kaba_taro_save_v1',
+      JSON.stringify({
+        highScore: 4200,
+        unlockedMoods: ['idle'],
+        coins: 500,
+        unlockedCostumes: ['none'],
+        equippedCostume: 'none',
+      }),
+    ],
+  ]);
+  let virtualNow = 1000;
+  let nextTimerId = 1;
+  const origPerformanceNow = globalThis.performance?.now?.bind(globalThis.performance);
+
+  globalThis.HTMLElement = MockElement;
+  globalThis.HTMLCanvasElement = HTMLCanvasElement;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.localStorage = {
+    getItem: (k) => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, String(v)),
+  };
+  globalThis.requestAnimationFrame = (cb) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  };
+  globalThis.cancelAnimationFrame = noop;
+  globalThis.setTimeout = () => nextTimerId++;
+  globalThis.clearTimeout = noop;
+  globalThis.performance = { now: () => virtualNow };
+  globalThis.window = globalThis;
+  Object.defineProperty(globalThis, 'innerWidth', { get: () => viewW, configurable: true });
+  Object.defineProperty(globalThis, 'innerHeight', { get: () => viewH, configurable: true });
+  globalThis.devicePixelRatio = 2;
+  globalThis.visualViewport = { addEventListener: noop, removeEventListener: noop };
+  globalThis.addEventListener = (type, fn) => {
+    if (!winListeners.has(type)) winListeners.set(type, []);
+    winListeners.get(type).push(fn);
+  };
+  globalThis.removeEventListener = noop;
+  globalThis.document = {
+    readyState: 'complete',
+    body: bodyEl,
+    head: new MockElement('head'),
+    createElement: (tag) => (tag === 'canvas' ? new HTMLCanvasElement() : new MockElement(tag)),
+    getElementById: (id) => findAll(bodyEl, (el) => el.id === id)[0] ?? null,
+    querySelectorAll: () => [],
+    addEventListener: noop,
+  };
+
+  try {
+    const assetsDir = path.join(ROOT, 'dist', 'assets');
+    const jsFile = fs.readdirSync(assetsDir).find((f) => f.endsWith('.js'));
+    await import(`${pathToFileURL(path.join(assetsDir, jsFile)).href}?v5-check14`);
+
+    // 1. Coin wallet pill & Stage 4 SP button exist on title screen
+    const coinsBadges = findAll(uiRootEl, (el) => hasClass(el, 'coins-badge'));
+    assert.ok(coinsBadges.length >= 1, 'Runtime DOM missing .coins-badge');
+    assert.ok(
+      coinsBadges.some((el) => el.textContent.includes('500')),
+      `Expected seeded coin wallet '500' in .coins-badge, got: ${coinsBadges.map((e) => e.textContent).join(', ')}`
+    );
+
+    const spBtn = findAll(uiRootEl, (el) => hasClass(el, 'stage-num-btn') && hasClass(el, 'is-sp'))[0];
+    assert.ok(spBtn, 'Runtime DOM missing Stage 4 SP button (.stage-num-btn.is-sp)');
+    assert.equal(spBtn.textContent, 'SP', `Expected SP button text 'SP', got '${spBtn.textContent}'`);
+    spBtn.click();
+
+    // 2. Climax banner sits inside .stage-top-left-stack and starts hidden
+    const stackEl = findAll(uiRootEl, (el) => hasClass(el, 'stage-top-left-stack'))[0];
+    const climaxBanner = stackEl?.children.find((c) => hasClass(c, 'climax-banner'));
+    assert.ok(climaxBanner, '.stage-top-left-stack must directly contain .climax-banner');
+    assert.ok(hasClass(climaxBanner, 'is-hidden'), '.climax-banner must start hidden on title screen');
+
+    // 3. Wardrobe modal opens, displays 6 costume cards, buys & equips school_cap (500 -> 250), and closes cleanly
+    const openWardrobeBtn = globalThis.document.getElementById('btn-wardrobe');
+    const wardrobeModal = globalThis.document.getElementById('wardrobe-modal');
+    const closeWardrobeBtn = globalThis.document.getElementById('btn-close-wardrobe');
+    assert.ok(openWardrobeBtn && wardrobeModal && closeWardrobeBtn, 'Wardrobe DOM elements missing');
+    assert.ok(hasClass(wardrobeModal, 'is-hidden'), '#wardrobe-modal must start hidden');
+
+    openWardrobeBtn.click();
+    assert.ok(!hasClass(wardrobeModal, 'is-hidden'), 'Clicking #btn-wardrobe must open #wardrobe-modal');
+    const cards = findAll(wardrobeModal, (el) => hasClass(el, 'costume-card'));
+    assert.equal(cards.length, 6, `Expected 6 .costume-card entries in wardrobe modal, got ${cards.length}`);
+
+    const schoolCapAction = findAll(cards[1], (el) => hasClass(el, 'wardrobe-action-btn'))[0];
+    assert.ok(schoolCapAction && !schoolCapAction.disabled, 'school_cap button should be affordable with 500 coins');
+    schoolCapAction.click();
+
+    const saved = JSON.parse(storage.get('kaba_taro_save_v1'));
+    assert.equal(saved.coins, 250, `Buying school_cap (250) from 500 should persist 250 coins, got ${saved.coins}`);
+    assert.equal(saved.equippedCostume, 'school_cap', `Expected equippedCostume='school_cap', got '${saved.equippedCostume}'`);
+    assert.ok(saved.unlockedCostumes.includes('school_cap'), 'unlockedCostumes must include school_cap');
+    assert.ok(
+      coinsBadges.some((el) => el.textContent.includes('250')),
+      'Coin wallet badge must update to 250 after purchasing school_cap'
+    );
+
+    closeWardrobeBtn.click();
+    assert.ok(hasClass(wardrobeModal, 'is-hidden'), 'Clicking #btn-close-wardrobe must hide #wardrobe-modal');
+
+    // 4. Start Stage 4 SP Variety Show; verify ST.SP pill, Danmaku & school_cap rendering with saveDepth === 0
+    globalThis.document.getElementById('btn-start-variety').click();
+    const stagePill = findAll(uiRootEl, (el) => hasClass(el, 'hud-pill-stage'))[0];
+    assert.ok(stagePill && stagePill.textContent.includes('SP'), `Expected stage pill to include 'SP', got '${stagePill?.textContent}'`);
+
+    const danmakuZhIdle = [
+      '卡巴太郎今日個眼神好殺',
+      '開波未呀本大爺肚餓啦',
+      '飼育員田中企咁近危險喎',
+      '88888888 黃金時段開播！',
+      '呢隻河馬戲好過黃金檔',
+    ];
+    let costumeTextSeen = false;
+    let danmakuSeen = false;
+    for (let k = 0; k < 30; k++) {
+      fillTexts.length = 0;
+      virtualNow += 50;
+      flushFrame(virtualNow);
+      assert.equal(saveDepth, 0, `v5 portrait frame ${k} leaked ctx.save() depth=${saveDepth}`);
+      if (fillTexts.includes('かばたろう')) costumeTextSeen = true;
+      if (fillTexts.some((t) => danmakuZhIdle.includes(t))) {
+        danmakuSeen = true;
+      }
+    }
+    assert.ok(costumeTextSeen, 'Equipped school_cap must render its かばたろう badge on canvas');
+    assert.ok(danmakuSeen, 'Danmaku bullet comments must render on canvas during Stage 4 SP');
+
+    // 5. Advance Stage 4 (80s) into final 12s, blocking tail-helicopter hazards with #btn-umbrella-shield so sim reaches Climax deterministically
+    const umbrellaBtn = globalThis.document.getElementById('btn-umbrella-shield');
+    assert.ok(umbrellaBtn, 'Runtime DOM missing #btn-umbrella-shield');
+    let climaxSeen = false;
+    let umbrellaBlocks = 0;
+    for (let k = 0; k < 1500; k++) {
+      virtualNow += 50;
+      flushFrame(virtualNow);
+      assert.equal(saveDepth, 0, `v5 climax sim frame ${k} leaked ctx.save() depth=${saveDepth}`);
+      if (hasClass(umbrellaBtn, 'is-alert')) {
+        umbrellaBtn.click();
+        umbrellaBlocks += 1;
+      }
+      if (!hasClass(climaxBanner, 'is-hidden')) {
+        climaxSeen = true;
+        break;
+      }
+    }
+    assert.ok(climaxSeen, '.climax-banner must appear in the final 12 seconds of Stage 4 SP');
+    assert.ok(umbrellaBlocks >= 1, 'Expected Stage 4 SP sim to trigger and block at least 1 tail-helicopter hazard');
+
+    // 6. Verify desktop landscape render with costume + climax spotlights + Danmaku
+    viewW = 1280;
+    viewH = 800;
+    canvasRect = { left: 100, top: 80, width: 960, height: 600 };
+    for (const fn of winListeners.get('resize') || []) fn({ type: 'resize' });
+    virtualNow += 50;
+    flushFrame(virtualNow);
+    assert.equal(saveDepth, 0, `v5 landscape climax frame leaked ctx.save() depth=${saveDepth}`);
+
+    // Confirm all 25 unique live IDs on title/sandbox not duplicated (quick check inside mounted DOM)
+    const liveCounts = new Map();
+    for (const el of findAll(bodyEl, (e) => Boolean(e.id))) {
+      liveCounts.set(el.id, (liveCounts.get(el.id) ?? 0) + 1);
+    }
+    for (const [id, count] of liveCounts.entries()) {
+      assert.equal(count, 1, `Duplicate live DOM ID #${id} mounted ${count} times`);
+    }
+
+    return `coins 500→250, school_cap equipped & rendered, Wardrobe open/close, Stage 4 SP, Danmaku & Golden Climax banner verified (saveDepth=0)`;
   } finally {
     if (origPerformanceNow) {
       globalThis.performance = { now: origPerformanceNow };

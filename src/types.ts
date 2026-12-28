@@ -141,7 +141,42 @@ export interface HippoRenderState {
   chaosProps?: ChaosPropId[];
   activeEvent?: MicroEventKind;
   windDir?: number;
+  equippedCostume?: CostumeId;
+  isClimax?: boolean;
 }
+
+export type CostumeId =
+  | 'none'
+  | 'school_cap'
+  | 'chonmage'
+  | 'maid_headband'
+  | 'gold_chain'
+  | 'king_crown';
+
+export type DanmakuCategory =
+  | 'idle_chat'
+  | 'good_food'
+  | 'tiny_seed'
+  | 'wig_burned'
+  | 'phone_stolen'
+  | 'mega_gulp'
+  | 'harisen_save'
+  | 'sneeze_mess'
+  | 'tail_mud'
+  | 'mission_clear'
+  | 'climax_fever';
+
+export type MvpGagId =
+  | 'burn_tanaka_wig'
+  | 'steal_influencer_phone'
+  | 'tiny_seed_snipe'
+  | 'harisen_air_save'
+  | 'hamster_mega_gulp'
+  | 'nostril_sneeze_blast'
+  | 'overstuff_gatling'
+  | 'collateral_bystander'
+  | 'sparkle_heartthrob'
+  | 'rookie_feeder';
 
 export interface StageConfig {
   stageNumber: number;
@@ -239,4 +274,11 @@ export interface HudSnapshot {
   hasScreenMess?: boolean;
   directorMission?: DirectorMissionSnapshot | null;
   missionsCleared?: number;
+  coins?: number;
+  runCoinsEarned?: number;
+  equippedCostume?: CostumeId;
+  unlockedCostumes?: CostumeId[];
+  isClimax?: boolean;
+  peakRatingPct?: number;
+  mvpGag?: MvpGagId;
 }
