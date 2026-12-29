@@ -1,4 +1,5 @@
 import type {
+  AchievementId,
   CostumeId,
   CravingType,
   DanmakuCategory,
@@ -1796,4 +1797,361 @@ const AIR_SMASH_TAG: Record<Language, string> = {
 
 export function getAirSmashTag(lang: Language): string {
   return AIR_SMASH_TAG[lang] ?? AIR_SMASH_TAG.zh;
+}
+
+export const ALL_ACHIEVEMENT_IDS: readonly AchievementId[] = [
+  'first_tiny_seed',
+  'diet_miracle',
+  'tanaka_bald',
+  'influencer_99k',
+  'hamster_gulp_4',
+  'harisen_savior',
+  'sneeze_typhoon',
+  'squeaky_cleaner',
+  'umbrella_master',
+  'director_pet',
+  'fashion_hippo',
+  's_rank_legend',
+];
+
+export interface AchievementMeta {
+  id: AchievementId;
+  icon: string;
+  rewardCoins: number;
+  name: string;
+  desc: string;
+}
+
+const ACHIEVEMENT_CATALOG: Record<Language, readonly AchievementMeta[]> = {
+  zh: [
+    {
+      id: 'first_tiny_seed',
+      icon: '🌱',
+      rewardCoins: 100,
+      name: '1mm 挑釁新人',
+      desc: '首次投餵 1mm 小豆芽，正式惹怒卡巴太郎！',
+    },
+    {
+      id: 'diet_miracle',
+      icon: '✨',
+      rewardCoins: 200,
+      name: '減肥之神奇跡',
+      desc: '喺想減肥氣泡期間掟中 1mm 小豆芽 (+1000)！',
+    },
+    {
+      id: 'tanaka_bald',
+      icon: '🔥',
+      rewardCoins: 150,
+      name: '地中海大曝光',
+      desc: '餵核爆山葵噴火燒飛飼育員田中個假髮！',
+    },
+    {
+      id: 'influencer_99k',
+      icon: '📱',
+      rewardCoins: 150,
+      name: '99.9K 公關災難',
+      desc: '吞咗 6K 讚打卡手機，整喊網紅直播爆人氣！',
+    },
+    {
+      id: 'hamster_gulp_4',
+      icon: '🐹',
+      rewardCoins: 200,
+      name: '終極倉鼠大吞王',
+      desc: '腮幫連塞 4 啖再拍下巴，爆出 Mega Gulp ×3.0！',
+    },
+    {
+      id: 'harisen_savior',
+      icon: '⚡',
+      rewardCoins: 180,
+      name: '凌空紙扇神救球',
+      desc: '彈開嘅食物凌空拍返入大口，紙扇絕殺！',
+    },
+    {
+      id: 'sneeze_typhoon',
+      icon: '🤧',
+      rewardCoins: 120,
+      name: '乞嗤颱風警報',
+      desc: '連篤兩下卡巴太郎鼻孔，引爆驚天大乞嗤！',
+    },
+    {
+      id: 'squeaky_cleaner',
+      icon: '🧽',
+      rewardCoins: 150,
+      name: '鏡頭清潔大使',
+      desc: '用手指抹走 3 次鏡頭污漬，仲閃令令！',
+    },
+    {
+      id: 'umbrella_master',
+      icon: '☂️',
+      rewardCoins: 180,
+      name: '擋屎遮神護體',
+      desc: '用開遮成功頂住 3 次屁股直升機危機！',
+    },
+    {
+      id: 'director_pet',
+      icon: '🎬',
+      rewardCoins: 220,
+      name: '導演心頭愛寵',
+      desc: '累計完成 5 次「導演大字報」綜藝任務！',
+    },
+    {
+      id: 'fashion_hippo',
+      icon: '🎭',
+      rewardCoins: 200,
+      name: '潮流血汗河馬',
+      desc: '解鎖並換上任何一款付費綜藝造型服飾！',
+    },
+    {
+      id: 's_rank_legend',
+      icon: '🏆',
+      rewardCoins: 300,
+      name: '黃金檔 S 級傳說',
+      desc: '喺任何一關綜藝闖關模式奪得 S 級收視評價！',
+    },
+  ],
+  ja: [
+    {
+      id: 'first_tiny_seed',
+      icon: '🌱',
+      rewardCoins: 100,
+      name: '1mm挑発デビュー',
+      desc: '初めて1mm豆苗を投入して絶望ジト目を拝む！',
+    },
+    {
+      id: 'diet_miracle',
+      icon: '✨',
+      rewardCoins: 200,
+      name: '奇跡のダイエット神',
+      desc: 'ダイエット中吹き出しに1mm豆苗を命中 (+1000)！',
+    },
+    {
+      id: 'tanaka_bald',
+      icon: '🔥',
+      rewardCoins: 150,
+      name: 'ヅラ炎上の張本人',
+      desc: '鬼盛りワサビの火炎放射で田中のヅラを焼く！',
+    },
+    {
+      id: 'influencer_99k',
+      icon: '📱',
+      rewardCoins: 150,
+      name: '同接99.9Kの悪魔',
+      desc: '6Kスマホを丸呑みさせて配信者をガチ泣きさせる！',
+    },
+    {
+      id: 'hamster_gulp_4',
+      icon: '🐹',
+      rewardCoins: 200,
+      name: '究極ハムスター丸呑み',
+      desc: '頬袋に4個詰めてアゴ叩き！Mega Gulp ×3.0！',
+    },
+    {
+      id: 'harisen_savior',
+      icon: '⚡',
+      rewardCoins: 180,
+      name: 'ハリセン神レシーブ',
+      desc: '弾かれたエサを空中で叩き返す絶品救出劇！',
+    },
+    {
+      id: 'sneeze_typhoon',
+      icon: '🤧',
+      rewardCoins: 120,
+      name: 'くしゃみ台風注意報',
+      desc: 'カバ太郎の鼻の穴を2連打して大くしゃみ発動！',
+    },
+    {
+      id: 'squeaky_cleaner',
+      icon: '🧽',
+      rewardCoins: 150,
+      name: 'カメラレンズ磨き職人',
+      desc: '画面の汚れを累計3回ピカピカに拭き取る！',
+    },
+    {
+      id: 'umbrella_master',
+      icon: '☂️',
+      rewardCoins: 180,
+      name: '絶対防御・傘マスター',
+      desc: '尻尾プロペラ警報を累計3回傘でガード成功！',
+    },
+    {
+      id: 'director_pet',
+      icon: '🎬',
+      rewardCoins: 220,
+      name: 'ディレクターの秘蔵っ子',
+      desc: '監督カンペ指令を累計5回クリアして花丸獲得！',
+    },
+    {
+      id: 'fashion_hippo',
+      icon: '🎭',
+      rewardCoins: 200,
+      name: 'オシャレ番長カバ',
+      desc: '有料バラエティ衣装を1着アンロックして着用！',
+    },
+    {
+      id: 's_rank_legend',
+      icon: '🏆',
+      rewardCoins: 300,
+      name: 'ゴールデンSランク伝説',
+      desc: 'バラエティモードのどれかの話でSランク獲得！',
+    },
+  ],
+  en: [
+    {
+      id: 'first_tiny_seed',
+      icon: '🌱',
+      rewardCoins: 100,
+      name: 'Ant-Sized Disrespect',
+      desc: 'Feed your very first 1mm Tiny Seed and earn the glare.',
+    },
+    {
+      id: 'diet_miracle',
+      icon: '✨',
+      rewardCoins: 200,
+      name: 'Diet Miracle Chef',
+      desc: 'Land a 1mm Tiny Seed during Diet Craving (+1000).',
+    },
+    {
+      id: 'tanaka_bald',
+      icon: '🔥',
+      rewardCoins: 150,
+      name: 'Toupee Arsonist',
+      desc: 'Torch Zookeeper Tanaka’s wig with Nuclear Wasabi!',
+    },
+    {
+      id: 'influencer_99k',
+      icon: '📱',
+      rewardCoins: 150,
+      name: '99.9K Live Disaster',
+      desc: 'Swallow the 6K Smartphone and make the streamer sob!',
+    },
+    {
+      id: 'hamster_gulp_4',
+      icon: '🐹',
+      rewardCoins: 200,
+      name: 'Maximum Hamster Gulp',
+      desc: 'Cram 4 foods in cheeks & slap chin for Mega Gulp ×3.0!',
+    },
+    {
+      id: 'harisen_savior',
+      icon: '⚡',
+      rewardCoins: 180,
+      name: 'Harisen Clutch Save',
+      desc: 'Pull off a mid-air paper-fan smash back into his jaws!',
+    },
+    {
+      id: 'sneeze_typhoon',
+      icon: '🤧',
+      rewardCoins: 120,
+      name: 'Sneeze Typhoon',
+      desc: 'Double-poke Kaba-taro’s nostrils for a mega sneeze!',
+    },
+    {
+      id: 'squeaky_cleaner',
+      icon: '🧽',
+      rewardCoins: 150,
+      name: 'Squeaky Clean Crew',
+      desc: 'Wipe 3 juicy splatters clean off the camera lens!',
+    },
+    {
+      id: 'umbrella_master',
+      icon: '☂️',
+      rewardCoins: 180,
+      name: 'Umbrella Guardian',
+      desc: 'Block 3 Tail Propeller hazards with the umbrella!',
+    },
+    {
+      id: 'director_pet',
+      icon: '🎬',
+      rewardCoins: 220,
+      name: 'Director’s Favorite',
+      desc: 'Clear 5 live Director Kanpe cue-card missions!',
+    },
+    {
+      id: 'fashion_hippo',
+      icon: '🎭',
+      rewardCoins: 200,
+      name: 'Drip Check Passed',
+      desc: 'Unlock and equip any paid costume for Kaba-taro!',
+    },
+    {
+      id: 's_rank_legend',
+      icon: '🏆',
+      rewardCoins: 300,
+      name: 'Prime-Time S Legend',
+      desc: 'Earn an S Rank on any Variety Show stage!',
+    },
+  ],
+};
+
+export function getAchievementCatalog(lang: Language): AchievementMeta[] {
+  const catalog = ACHIEVEMENT_CATALOG[lang] ?? ACHIEVEMENT_CATALOG.zh;
+  return [...catalog];
+}
+
+export interface RetailUiCopy {
+  pauseTitle: string;
+  resumeBtn: string;
+  restartBtn: string;
+  quitBtn: string;
+  bgmToggle: string;
+  sfxToggle: string;
+  voiceToggle: string;
+  danmakuToggle: string;
+  tabFaces: string;
+  tabAchievements: string;
+  achievementToastPrefix: string;
+  feverLabel: string;
+  actionShout: string;
+}
+
+const RETAIL_UI_COPY: Record<Language, RetailUiCopy> = {
+  zh: {
+    pauseTitle: '⏸ 錄影暫停・設定',
+    resumeBtn: '▶ 繼續開錄',
+    restartBtn: '↻ 本集重錄',
+    quitBtn: '↩ 返回主頁',
+    bgmToggle: '🎵 背景音樂',
+    sfxToggle: '🔊 綜藝音效',
+    voiceToggle: '🗣️ 語音吐槽',
+    danmakuToggle: '💬 直播彈幕',
+    tabFaces: '📖 崩壞表情',
+    tabAchievements: '🏆 爆笑成就',
+    achievementToastPrefix: '🏆 成就解鎖！',
+    feverLabel: '🔥 FEVER 熱血',
+    actionShout: 'ACTION!!',
+  },
+  ja: {
+    pauseTitle: '⏸ 収録ポーズ・設定',
+    resumeBtn: '▶ 収録を再開',
+    restartBtn: '↻ やり直す',
+    quitBtn: '↩ タイトルへ',
+    bgmToggle: '🎵 BGM',
+    sfxToggle: '🔊 効果音',
+    voiceToggle: '🗣️ ボイス',
+    danmakuToggle: '💬 コメント弾幕',
+    tabFaces: '📖 変顔図鑑',
+    tabAchievements: '🏆 爆笑実績',
+    achievementToastPrefix: '🏆 実績解除！',
+    feverLabel: '🔥 FEVER ゲージ',
+    actionShout: 'ACTION!!',
+  },
+  en: {
+    pauseTitle: '⏸ PAUSED & SETTINGS',
+    resumeBtn: '▶ Resume Show',
+    restartBtn: '↻ Restart Take',
+    quitBtn: '↩ Quit to Menu',
+    bgmToggle: '🎵 Music (BGM)',
+    sfxToggle: '🔊 Sound FX',
+    voiceToggle: '🗣️ Gag Voice',
+    danmakuToggle: '💬 Live Chat',
+    tabFaces: '📖 Meme Faces',
+    tabAchievements: '🏆 Achievements',
+    achievementToastPrefix: '🏆 ACHIEVEMENT!',
+    feverLabel: '🔥 FEVER',
+    actionShout: 'ACTION!!',
+  },
+};
+
+export function getRetailUiCopy(lang: Language): RetailUiCopy {
+  return RETAIL_UI_COPY[lang] ?? RETAIL_UI_COPY.zh;
 }

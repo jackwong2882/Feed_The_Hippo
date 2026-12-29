@@ -4384,13 +4384,15 @@ export class HippoRenderer {
   ): void {
     const bob = Math.sin(state.time * 3.6) * 5;
     const bubbleScale = isPortrait ? 0.82 : 1.0;
-    const rawBx = state.headX - 248 * charScale;
+    const flipRight = !isPortrait && state.headX < 370;
+    const dir = flipRight ? 1 : -1;
+    const rawBx = state.headX + dir * 248 * charScale;
     const rawBy = state.headY - 128 * charScale + bob;
     const bx = clamp(rawBx, 64, width - 64);
     const by = Math.max(isPortrait ? 78 : 54, rawBy);
 
     // Anchor trailing thought puffs smoothly between bubble and Kaba-taro's brow
-    const targetX = state.headX - 110 * charScale;
+    const targetX = state.headX + dir * 110 * charScale;
     const targetY = state.headY - 94 * charScale;
 
     ctx.save();

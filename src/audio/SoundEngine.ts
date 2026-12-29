@@ -125,6 +125,10 @@ export class SoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
 
   private muted = false;
+  private bgmEnabled = true;
+  private sfxEnabled = true;
+  private voiceEnabled = true;
+  private climaxTempo = false;
   private bgmMode: BgmMode | null = null;
   private bgmTimerId: number | null = null;
   private bgmStep = 0;
@@ -180,8 +184,64 @@ export class SoundEngine {
     return this.muted;
   }
 
+  public setBgmEnabled(on: boolean): void {
+    this.bgmEnabled = on;
+    if (!this.ctx || !this.bgmBus) return;
+    try {
+      const now = this.ctx.currentTime;
+      const gain = this.bgmBus.gain;
+      gain.cancelScheduledValues(now);
+      if (!on) {
+        gain.setTargetAtTime(0, now, 0.01);
+        return;
+      }
+      if (!this.bgmMode) return;
+      const targetGain = this.bgmMode === 'fever' ? 0.24 : 0.19;
+      if (this.bgmPausedUntil > now + 0.02) {
+        gain.setValueAtTime(0.0001, now);
+        gain.setValueAtTime(0.0001, this.bgmPausedUntil);
+        gain.linearRampToValueAtTime(targetGain, this.bgmPausedUntil + 0.08);
+      } else {
+        gain.setTargetAtTime(targetGain, now, 0.02);
+      }
+    } catch {
+      // Ignore Web Audio state errors.
+    }
+  }
+
+  public isBgmEnabled(): boolean {
+    return this.bgmEnabled;
+  }
+
+  public setSfxEnabled(on: boolean): void {
+    this.sfxEnabled = on;
+  }
+
+  public isSfxEnabled(): boolean {
+    return this.sfxEnabled;
+  }
+
+  public setVoiceEnabled(on: boolean): void {
+    this.voiceEnabled = on;
+    if (!on && typeof window !== 'undefined') {
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {
+        // Ignore Web Speech cancellation errors.
+      }
+    }
+  }
+
+  public isVoiceEnabled(): boolean {
+    return this.voiceEnabled;
+  }
+
+  public setClimaxTempo(active: boolean): void {
+    this.climaxTempo = active;
+  }
+
   public playSfx(key: SfxKey): void {
-    if (this.muted) return;
+    if (this.muted || !this.sfxEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
     try {
@@ -262,6 +322,12 @@ export class SoundEngine {
         case 'squeak_wipe':
           this.sfxSqueakWipe(ctx, this.sfxGain, now);
           break;
+        case 'clapperboard':
+          this.sfxClapperboard(ctx, this.sfxGain, now);
+          break;
+        case 'achievement':
+          this.sfxAchievement(ctx, this.sfxGain, now);
+          break;
       }
     } catch {
       // Never allow audio failures to break gameplay.
@@ -335,14 +401,18 @@ export class SoundEngine {
       const waitSec = Math.max(0.025, resumeAt - now);
 
       const bus = this.bgmBus;
-      const targetGain = this.bgmMode === 'fever' ? 0.24 : 0.19;
+      const targetGain = this.bgmEnabled ? (this.bgmMode === 'fever' ? 0.24 : 0.19) : 0;
       const restoreStart = Math.max(now + 0.021, resumeAt);
 
       bus.gain.cancelScheduledValues(now);
-      bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now);
-      bus.gain.linearRampToValueAtTime(0.0001, now + 0.02);
-      bus.gain.setValueAtTime(0.0001, restoreStart);
-      bus.gain.linearRampToValueAtTime(targetGain, restoreStart + 0.08);
+      if (this.bgmEnabled) {
+        bus.gain.setValueAtTime(Math.max(0.0001, bus.gain.value), now);
+        bus.gain.linearRampToValueAtTime(0.0001, now + 0.02);
+        bus.gain.setValueAtTime(0.0001, restoreStart);
+        bus.gain.linearRampToValueAtTime(targetGain, restoreStart + 0.08);
+      } else {
+        bus.gain.setTargetAtTime(0, now, 0.01);
+      }
 
       this.clearBgmPauseTimer();
       if (typeof window !== 'undefined') {
@@ -355,10 +425,14 @@ export class SoundEngine {
           if (!this.ctx || !this.bgmBus || this.bgmBus !== bus || !this.bgmMode) return;
           try {
             const tNow = this.ctx.currentTime;
-            const restoreGain = this.bgmMode === 'fever' ? 0.24 : 0.19;
+            const restoreGain = this.bgmEnabled ? (this.bgmMode === 'fever' ? 0.24 : 0.19) : 0;
             this.bgmBus.gain.cancelScheduledValues(tNow);
-            this.bgmBus.gain.setValueAtTime(Math.max(0.0001, this.bgmBus.gain.value), tNow);
-            this.bgmBus.gain.linearRampToValueAtTime(restoreGain, tNow + 0.08);
+            if (this.bgmEnabled) {
+              this.bgmBus.gain.setValueAtTime(Math.max(0.0001, this.bgmBus.gain.value), tNow);
+              this.bgmBus.gain.linearRampToValueAtTime(restoreGain, tNow + 0.08);
+            } else {
+              this.bgmBus.gain.setTargetAtTime(0, tNow, 0.01);
+            }
           } catch {
             // Ignore Web Audio state errors.
           }
@@ -374,7 +448,7 @@ export class SoundEngine {
     phrase: string,
     style: GagVoiceStyle = 'tsukkomi'
   ): void {
-    if (this.muted) return;
+    if (this.muted || !this.voiceEnabled) return;
     const cleanPhrase = phrase.trim();
     if (!cleanPhrase) return;
 
@@ -686,14 +760,13 @@ export class SoundEngine {
     if (!ctx || !master || typeof window === 'undefined') return;
 
     const bus = ctx.createGain();
-    bus.gain.value = mode === 'fever' ? 0.24 : 0.19;
+    bus.gain.value = this.bgmEnabled ? (mode === 'fever' ? 0.24 : 0.19) : 0;
     bus.connect(master);
     this.bgmBus = bus;
 
     this.bgmStep = 0;
     this.bgmNextNoteTime = ctx.currentTime + 0.05;
 
-    const stepDur = mode === 'fever' ? 60 / 168 / 2.2 : 60 / 132 / 2;
     const pattern = mode === 'fever' ? FEVER_PATTERN : ZOO_PATTERN;
     const lookahead = 0.16;
 
@@ -701,6 +774,10 @@ export class SoundEngine {
       if (!this.ctx || !this.bgmBus || this.bgmMode !== mode) return;
       try {
         while (this.bgmNextNoteTime < this.ctx.currentTime + lookahead) {
+          const stepDur =
+            mode === 'fever'
+              ? 60 / 168 / 2.2
+              : (60 / 132 / 2) / (this.climaxTempo ? 1.18 : 1);
           const step = pattern[this.bgmStep % pattern.length];
           this.scheduleBgmStep(this.ctx, this.bgmBus, mode, step, this.bgmNextNoteTime, stepDur);
           this.bgmNextNoteTime += stepDur;
@@ -723,7 +800,7 @@ export class SoundEngine {
     t: number,
     stepDur: number
   ): void {
-    if (this.muted || t < this.bgmPausedUntil) return;
+    if (this.muted || !this.bgmEnabled || t < this.bgmPausedUntil) return;
 
     if (step.lead) {
       if (mode === 'zoo') {
@@ -1666,5 +1743,49 @@ export class SoundEngine {
       // Crisp wet glass friction sheen
       this.playNoiseBurst(ctx, dest, st, dur * 0.85, 3200, 'bandpass', 0.13, 4.5, 5200);
     }
+  }
+
+  // ---- 2 Commercial Retail Variety-Show SFX ----
+
+  private sfxClapperboard(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Crisp authentic wooden film-slate snap (カチンッ!)
+    // 1. Sharp transient impact click
+    this.playNoiseBurst(ctx, dest, t, 0.014, 3800, 'highpass', 0.44, 1.4);
+    this.playPitchBend(ctx, dest, 'triangle', 1850, 520, t, 0.016, 0.36, 0.0008);
+
+    // 2. Woody bandpass slap (~950Hz body + ~1600Hz resonant pop)
+    this.playNoiseBurst(ctx, dest, t, 0.048, 950, 'bandpass', 0.56, 4.2, 680);
+    this.playTone(ctx, dest, 'triangle', 940, t, 0.068, 0.34, 0.0008);
+
+    this.playNoiseBurst(ctx, dest, t + 0.002, 0.042, 1600, 'bandpass', 0.5, 4.8, 1180);
+    this.playPitchBend(ctx, dest, 'sine', 1680, 1280, t, 0.055, 0.28, 0.0008);
+
+    // 3. Hardwood slap overtone + subtle studio snap reflection
+    this.playTone(ctx, dest, 'sine', 2580, t, 0.042, 0.14, 0.001);
+    this.playNoiseBurst(ctx, dest, t + 0.019, 0.032, 980, 'bandpass', 0.12, 3.6);
+  }
+
+  private sfxAchievement(ctx: AudioContext, dest: AudioNode, t: number): void {
+    // Joyful sparkling coin-trophy chime arpeggio (ティロリロン♪ — C6-E6-G6-C7)
+    const arpeggio: Array<[number, number, number]> = [
+      [0.0, 1046.5, 0.28], // C6
+      [0.072, 1318.51, 0.28], // E6
+      [0.144, 1567.98, 0.32], // G6
+      [0.228, 2093.0, 0.68], // C7
+    ];
+
+    arpeggio.forEach(([offset, hz, dur], idx) => {
+      const nt = t + offset;
+      const isFinale = idx === arpeggio.length - 1;
+      this.playTone(ctx, dest, 'sine', hz, nt, dur, isFinale ? 0.26 : 0.2, 0.002);
+      this.playTone(ctx, dest, 'triangle', hz * 2, nt, dur * 0.58, isFinale ? 0.095 : 0.065, 0.0015);
+      if (isFinale) {
+        // Shimmering bell beat + warm harmonic cushion + top sparkle ping
+        this.playTone(ctx, dest, 'sine', 2096.2, nt, 0.64, 0.12, 0.002);
+        this.playTone(ctx, dest, 'sine', 1567.98, nt, 0.52, 0.09, 0.004);
+        this.playTone(ctx, dest, 'sine', 3135.96, nt + 0.045, 0.44, 0.08, 0.002);
+        this.playNoiseBurst(ctx, dest, nt, 0.02, 5200, 'highpass', 0.08, 1.2);
+      }
+    });
   }
 }

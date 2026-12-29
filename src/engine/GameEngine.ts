@@ -8,6 +8,8 @@ import {
   ShowtimeOverlayRenderer,
 } from '../hippo/ShowtimeOverlayRenderer';
 import {
+  ALL_ACHIEVEMENT_IDS,
+  getAchievementCatalog,
   getAirSmashTag,
   getBystanderSpeech,
   getDanmakuComments,
@@ -19,6 +21,7 @@ import {
 } from '../i18n/locales';
 import { drawItemIcon, ITEM_CATALOG } from '../items/ItemCatalog';
 import type {
+  AchievementId,
   BystanderRenderState,
   ChaosPropId,
   CostumeId,
@@ -27,6 +30,7 @@ import type {
   DirectorMissionKind,
   DirectorMissionSnapshot,
   GameMode,
+  GameSettings,
   HippoMood,
   HippoRenderState,
   HudSnapshot,
@@ -38,6 +42,7 @@ import type {
   MvpGagId,
   NpcId,
   StageConfig,
+  StageRank,
   TanakaPose,
   ThrownItem,
   TraySlot,
@@ -113,6 +118,18 @@ const ALL_MOODS: readonly HippoMood[] = [
 ];
 const VALID_MOOD_SET = new Set<string>(ALL_MOODS);
 const VALID_COSTUME_SET = new Set<string>(ALL_COSTUME_IDS);
+const VALID_RANK_SET = new Set<string>(['S', 'A', 'B', 'C']);
+const VALID_ACHIEVEMENT_SET = new Set<string>(ALL_ACHIEVEMENT_IDS);
+const RANK_ORDER: Record<StageRank, number> = { S: 4, A: 3, B: 2, C: 1 };
+const INTRO_DURATION_SEC = 1.2;
+const INTRO_CLAP_PROGRESS = 0.28;
+const ACHIEVEMENT_TOAST_SEC = 3.2;
+const DEFAULT_SETTINGS: GameSettings = {
+  bgmEnabled: true,
+  sfxEnabled: true,
+  voiceEnabled: true,
+  danmakuEnabled: true,
+};
 
 interface SaveData {
   highScore: number;
@@ -120,6 +137,9 @@ interface SaveData {
   coins?: number;
   unlockedCostumes?: CostumeId[];
   equippedCostume?: CostumeId;
+  stageBestRanks?: Partial<Record<number, StageRank>>;
+  unlockedAchievements?: AchievementId[];
+  settings?: GameSettings;
 }
 
 interface DragState {
@@ -181,6 +201,9 @@ export class GameEngine {
   private coins = 0;
   private unlockedCostumes = new Set<CostumeId>(['none']);
   private equippedCostume: CostumeId = 'none';
+  private stageBestRanks: Partial<Record<number, StageRank>> = {};
+  private unlockedAchievements = new Set<AchievementId>();
+  private settings: GameSettings = { ...DEFAULT_SETTINGS };
 
   // Session state
   private lang: Language = 'zh';
@@ -300,6 +323,16 @@ export class GameEngine {
   private hitstopTimer = 0;
   private idleDanmakuTimer = 1.8;
 
+  // v6.0: Commercial Retail Edition state
+  private introTimer = 0;
+  private introClapPlayed = false;
+  private feverGauge = 0;
+  private recentAchievement: { id: AchievementId; coins: number } | null = null;
+  private achievementToastTimer = 0;
+  private totalWipes = 0;
+  private totalBlocks = 0;
+  private totalMissionsClearedSession = 0;
+
   // Visual clock
   private time = 0;
   private titleMoodTimer = 2.6;
@@ -311,6 +344,8 @@ export class GameEngine {
   private readonly onPointerMoveBound = (e: PointerEvent): void => this.handlePointerMove(e);
   private readonly onPointerUpBound = (e: PointerEvent): void => this.handlePointerUp(e);
   private readonly onKeyDownBound = (e: KeyboardEvent): void => this.handleKeyDown(e);
+  private readonly onVisibilityChangeBound = (): void => this.handleVisibilityChange();
+  private readonly onBlurBound = (): void => this.handleWindowBlur();
 
   constructor(canvasEl: HTMLCanvasElement, uiRootEl: HTMLElement) {
     this.canvas = canvasEl;
@@ -327,6 +362,7 @@ export class GameEngine {
     this.effects = new GagEffects();
 
     this.loadSave();
+    this.applySettingsToSound();
 
     this.hud = new HudController(uiRootEl, canvasEl, {
       onStartGame: (mode, stageNumber) => this.startGame(mode, stageNumber),
@@ -339,6 +375,7 @@ export class GameEngine {
       onCaptureMeme: () => this.captureMeme(),
       onSetPaused: (paused) => this.setPaused(paused),
       onSelectCostume: (costumeId) => this.selectCostume(costumeId),
+      onUpdateSettings: (patch) => this.updateSettings(patch),
     });
 
     this.applyCopyForMood('idle');
@@ -431,6 +468,8 @@ export class GameEngine {
     this.resizeObserver = null;
     window.removeEventListener('resize', this.onResizeBound);
     window.removeEventListener('keydown', this.onKeyDownBound);
+    window.removeEventListener('blur', this.onBlurBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityChangeBound);
     this.canvas.removeEventListener('pointerdown', this.onPointerDownBound);
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
@@ -493,6 +532,8 @@ export class GameEngine {
   private bindEvents(): void {
     window.addEventListener('resize', this.onResizeBound);
     window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('blur', this.onBlurBound);
+    document.addEventListener('visibilitychange', this.onVisibilityChangeBound);
     this.canvas.addEventListener('pointerdown', this.onPointerDownBound);
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
@@ -501,6 +542,18 @@ export class GameEngine {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.canvas);
+    }
+  }
+
+  private handleVisibilityChange(): void {
+    if (document.hidden && this.phase === 'playing' && !this.isPaused) {
+      this.setPaused(true);
+    }
+  }
+
+  private handleWindowBlur(): void {
+    if (this.phase === 'playing' && !this.isPaused) {
+      this.setPaused(true);
     }
   }
 
@@ -554,6 +607,47 @@ export class GameEngine {
       } else {
         this.equippedCostume = 'none';
       }
+      if (
+        parsed.stageBestRanks &&
+        typeof parsed.stageBestRanks === 'object' &&
+        !Array.isArray(parsed.stageBestRanks)
+      ) {
+        const nextRanks: Partial<Record<number, StageRank>> = {};
+        for (const [key, val] of Object.entries(parsed.stageBestRanks)) {
+          const stageNum = Number(key);
+          if (
+            Number.isInteger(stageNum) &&
+            stageNum >= 1 &&
+            stageNum <= STAGES.length &&
+            typeof val === 'string' &&
+            VALID_RANK_SET.has(val)
+          ) {
+            nextRanks[stageNum] = val as StageRank;
+          }
+        }
+        this.stageBestRanks = nextRanks;
+      }
+      if (Array.isArray(parsed.unlockedAchievements)) {
+        for (const ach of parsed.unlockedAchievements) {
+          if (typeof ach === 'string' && VALID_ACHIEVEMENT_SET.has(ach)) {
+            this.unlockedAchievements.add(ach as AchievementId);
+          }
+        }
+      }
+      if (parsed.settings && typeof parsed.settings === 'object') {
+        this.settings = {
+          bgmEnabled:
+            typeof parsed.settings.bgmEnabled === 'boolean' ? parsed.settings.bgmEnabled : true,
+          sfxEnabled:
+            typeof parsed.settings.sfxEnabled === 'boolean' ? parsed.settings.sfxEnabled : true,
+          voiceEnabled:
+            typeof parsed.settings.voiceEnabled === 'boolean' ? parsed.settings.voiceEnabled : true,
+          danmakuEnabled:
+            typeof parsed.settings.danmakuEnabled === 'boolean'
+              ? parsed.settings.danmakuEnabled
+              : true,
+        };
+      }
     } catch {
       // Ignore storage access errors in private/restricted browsers.
     }
@@ -567,11 +661,39 @@ export class GameEngine {
         coins: this.coins,
         unlockedCostumes: Array.from(this.unlockedCostumes),
         equippedCostume: this.equippedCostume,
+        stageBestRanks: { ...this.stageBestRanks },
+        unlockedAchievements: Array.from(this.unlockedAchievements),
+        settings: { ...this.settings },
       };
       window.localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     } catch {
       // Ignore storage quota / privacy errors.
     }
+  }
+
+  private applySettingsToSound(): void {
+    this.sound.setBgmEnabled(this.settings.bgmEnabled);
+    this.sound.setSfxEnabled(this.settings.sfxEnabled);
+    this.sound.setVoiceEnabled(this.settings.voiceEnabled);
+  }
+
+  private updateSettings(patch: Partial<GameSettings>): void {
+    this.sound.unlock();
+    this.settings = {
+      bgmEnabled:
+        typeof patch.bgmEnabled === 'boolean' ? patch.bgmEnabled : this.settings.bgmEnabled,
+      sfxEnabled:
+        typeof patch.sfxEnabled === 'boolean' ? patch.sfxEnabled : this.settings.sfxEnabled,
+      voiceEnabled:
+        typeof patch.voiceEnabled === 'boolean' ? patch.voiceEnabled : this.settings.voiceEnabled,
+      danmakuEnabled:
+        typeof patch.danmakuEnabled === 'boolean'
+          ? patch.danmakuEnabled
+          : this.settings.danmakuEnabled,
+    };
+    this.applySettingsToSound();
+    this.persistSave();
+    this.pushHudSnapshot(true);
   }
 
   private awardCoins(amount: number): void {
@@ -580,6 +702,57 @@ export class GameEngine {
     this.coins += delta;
     this.runCoinsEarned += delta;
     this.persistSave();
+  }
+
+  private unlockAchievement(id: AchievementId): void {
+    if (this.unlockedAchievements.has(id)) return;
+    const catalog = getAchievementCatalog(this.lang);
+    const meta = catalog.find((item) => item.id === id);
+    const rewardCoins = meta?.rewardCoins ?? 100;
+
+    this.unlockedAchievements.add(id);
+    this.awardCoins(rewardCoins);
+    this.sound.playSfx('achievement');
+    this.triggerHaptic([18, 16, 26]);
+    this.recentAchievement = { id, coins: rewardCoins };
+    this.achievementToastTimer = ACHIEVEMENT_TOAST_SEC;
+    this.persistSave();
+    this.pushHudSnapshot(true);
+  }
+
+  private activateFever(): void {
+    const hx = this.headX;
+    const hy = this.headY;
+    this.feverGauge = 0;
+    this.isFever = true;
+    this.feverTimeLeft = FEVER_DURATION_SEC;
+    this.tailHazardActive = false;
+    this.tailHazardTimer = 0;
+    this.tailHazardProgress = 0;
+    this.endMicroEvent();
+    this.sound.playSfx('fever');
+    this.sound.startBgm('fever');
+    this.burstDanmaku('climax_fever', 3, true);
+    this.effects.triggerParticles('sparkles', hx, hy + 20);
+    this.effects.triggerScreenShake(10, 0.4);
+    this.triggerHaptic([24, 20, 32]);
+    const feverText =
+      this.lang === 'zh'
+        ? '黃金狂熱 FEVER!!'
+        : this.lang === 'ja'
+          ? '黄金フィーバー突入!!'
+          : 'GOLDEN FEVER x2!!';
+    this.effects.triggerMangaImpact(feverText, 'fever', hx, hy - 82);
+    this.setMood('shoujo_sparkle', 1.8);
+    this.telopMain = feverText;
+  }
+
+  private chargeFeverGauge(amount: number): void {
+    if (this.phase !== 'playing' || this.isFever || amount <= 0) return;
+    this.feverGauge = Math.min(100, this.feverGauge + amount);
+    if (this.feverGauge >= 100) {
+      this.activateFever();
+    }
   }
 
   private selectCostume(costumeId: CostumeId): void {
@@ -591,6 +764,9 @@ export class GameEngine {
       this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'costume_equip'), 'hype');
       this.effects.triggerParticles('sparkles', this.headX, this.headY - 52);
       this.burstDanmaku('idle_chat', 2, true);
+      if (costumeId !== 'none') {
+        this.unlockAchievement('fashion_hippo');
+      }
       this.persistSave();
       this.pushHudSnapshot(true);
       return;
@@ -609,6 +785,9 @@ export class GameEngine {
     this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'costume_equip'), 'hype');
     this.effects.triggerParticles('sparkles', this.headX, this.headY - 52);
     this.burstDanmaku('climax_fever', 3, true);
+    if (costumeId !== 'none') {
+      this.unlockAchievement('fashion_hippo');
+    }
     this.persistSave();
     this.pushHudSnapshot(true);
   }
@@ -744,10 +923,14 @@ export class GameEngine {
     this.runCoinsEarned = 0;
     this.isClimax = false;
     this.climaxTriggered = false;
+    this.sound.setClimaxTempo(false);
     this.peakRatingPct = 14.0;
     this.mvpGag = 'rookie_feeder';
     this.hitstopTimer = 0;
     this.idleDanmakuTimer = 1.6;
+    this.feverGauge = 0;
+    this.introTimer = mode === 'variety' ? INTRO_DURATION_SEC : 0;
+    this.introClapPlayed = false;
 
     this.successfulThrows = 0;
     this.trapDisposalHintShown = false;
@@ -805,12 +988,16 @@ export class GameEngine {
     this.effects.reset();
     this.showtime.reset();
     this.resetComedyState();
+    this.sound.setClimaxTempo(false);
     this.sound.stopBgm();
     this.phase = 'title';
     this.isPaused = false;
     this.headOffsetX = 0;
     this.isFever = false;
     this.feverTimeLeft = 0;
+    this.feverGauge = 0;
+    this.introTimer = 0;
+    this.introClapPlayed = false;
     this.isClimax = false;
     this.climaxTriggered = false;
     this.hitstopTimer = 0;
@@ -918,6 +1105,10 @@ export class GameEngine {
       this.moodTimer = 0;
       this.triggerNpc('tanaka', 'mud_splashed', 2.2);
       this.scheduleNextTailHazard();
+      this.totalBlocks += 1;
+      if (this.totalBlocks >= 3) {
+        this.unlockAchievement('umbrella_master');
+      }
     } else {
       this.sound.playSfx('boing');
       const testText =
@@ -1024,8 +1215,12 @@ export class GameEngine {
     }
     if (wiped > 0) {
       const gained = this.addScore(30 * wiped);
+      this.totalWipes += wiped;
       this.effects.triggerParticles('sparkles', x, y);
       this.spawnPop(`+${gained} ✨`, x, y - 18, '#38bdf8');
+      if (this.totalWipes >= 3) {
+        this.unlockAchievement('squeaky_cleaner');
+      }
       if (!this.effects.hasScreenMess()) {
         this.sound.playSfx('sparkle');
         this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'screen_clean'), 'hype');
@@ -1205,6 +1400,11 @@ export class GameEngine {
     this.effects.triggerMangaImpact(clearBanner, 'fever', this.headX, this.headY - 82);
     this.spawnPop(clearBanner, this.logicalW * 0.5, this.headY - 116, '#ffd60a');
     this.telopMain = clearBanner;
+    this.totalMissionsClearedSession += 1;
+    if (this.totalMissionsClearedSession >= 5) {
+      this.unlockAchievement('director_pet');
+    }
+    this.chargeFeverGauge(35);
     this.pushHudSnapshot(true);
   }
 
@@ -1230,6 +1430,7 @@ export class GameEngine {
       const bonusLabel = ui.pondSafeBonus.replace('+50', `+${gained}`);
       this.spawnPop(bonusLabel, splashX, Math.max(92, splashY - 40), '#00d4ff');
       this.telopMain = bonusLabel;
+      this.chargeFeverGauge(10);
     } else if (!this.isTrapForCurrentState(item.def)) {
       this.sound.playSfx('boing');
       if (!this.isFever && this.mode !== 'sandbox') {
@@ -1250,6 +1451,9 @@ export class GameEngine {
     this.nostrilGaspTimer = 2.5;
     this.mood = 'mouth_open';
     this.moodTimer = 999;
+    if (this.phase === 'title') {
+      this.titleMoodTimer = 2.6;
+    }
     const gaspText =
       this.lang === 'zh'
         ? '👃 痕呀…哈…!'
@@ -1269,6 +1473,22 @@ export class GameEngine {
     const hy = this.headY;
 
     this.sound.playSfx('sneeze');
+    if (this.phase === 'title') {
+      this.effects.triggerScreenShake(12, 0.38);
+      this.effects.triggerParticles('water_splash', hx, hy - 10);
+      this.effects.triggerParticles('sparkles', hx, hy - 18);
+      const toySneezeLabel =
+        this.lang === 'zh'
+          ? '🤧 哈啾!!'
+          : this.lang === 'ja'
+            ? '🤧 ハクション!!'
+            : '🤧 ACHOO!!';
+      this.spawnPop(toySneezeLabel, hx, hy - 96, '#ffd60a');
+      this.mood = 'balloon_shock';
+      this.titleMoodTimer = 1.1;
+      return;
+    }
+
     if (fromBirdPeck) {
       this.sound.playSfx('audience_laugh');
     }
@@ -1298,6 +1518,7 @@ export class GameEngine {
     this.triggerNpc('tanaka', 'sneeze_blown', 3.2);
     this.burstDanmaku('sneeze_mess', 2, true);
     this.recordMvpGag('nostril_sneeze_blast');
+    this.unlockAchievement('sneeze_typhoon');
     this.notifyMissionEvent('sneeze_blast_npc');
     this.pushHudSnapshot(true);
   }
@@ -1332,7 +1553,8 @@ export class GameEngine {
     const hy = this.headY;
     this.sound.playSfx('mega_gulp');
 
-    if (count >= 2 && manualSlap) {
+    const isManualMegaGulp = count >= 2 && manualSlap;
+    if (isManualMegaGulp) {
       this.awardCoins(50);
       this.hitstopTimer = HITSTOP_DURATION_SEC;
       this.triggerHaptic([16, 16, 24]);
@@ -1353,18 +1575,51 @@ export class GameEngine {
       this.telopMain = gulpPop;
       this.triggerNpc('tanaka', 'cheering', 2.4);
       this.triggerNpc('influencer', 'viral_hype', 2.4);
+      if (count >= 4) {
+        this.unlockAchievement('hamster_gulp_4');
+      }
       this.notifyMissionEvent('stuff_cheek_gulp');
     } else {
       this.spawnPop(`+${gained}`, hx, hy - 96, '#2ecc71');
     }
 
     this.setMood('chewing_happy', this.activeEvent === 'closeup_frenzy' ? 0.42 : 0.95);
+    if (isManualMegaGulp) {
+      this.chargeFeverGauge(25);
+    }
     this.pushHudSnapshot(true);
   }
 
   private handlePointerDown(e: PointerEvent): void {
     this.sound.unlock();
-    if (this.phase !== 'playing' || this.isPaused) return;
+    if (this.phase === 'title') {
+      const pt = this.getLogicalPoint(e.clientX, e.clientY);
+      const state = this.getRenderState();
+      if (this.mood !== 'tail_propeller') {
+        const nostril = this.hippo.getNostrilHitbox(state);
+        const nostrilR = nostril.radius + 10;
+        const hitLeft = Math.hypot(pt.x - nostril.leftX, pt.y - nostril.y) <= nostrilR;
+        const hitRight = Math.hypot(pt.x - nostril.rightX, pt.y - nostril.y) <= nostrilR;
+        if (hitLeft || hitRight) {
+          this.capturePointerSafely(e.pointerId);
+          this.handleNostrilPoke(pt.x, pt.y);
+          return;
+        }
+        const snout = this.hippo.getSnoutBounceZone(state);
+        if (Math.hypot(pt.x - snout.x, pt.y - snout.y) <= snout.radius * 1.2) {
+          this.capturePointerSafely(e.pointerId);
+          this.snoutPullPointerId = e.pointerId;
+          this.snoutPullStartX = pt.x;
+          this.snoutPullStartY = pt.y;
+          this.snoutStretchVx = 0;
+          this.snoutStretchVy = 0;
+          this.mood = 'mouth_open';
+          this.titleMoodTimer = 2.6;
+        }
+      }
+      return;
+    }
+    if (this.phase !== 'playing' || this.isPaused || this.introTimer > 0) return;
 
     const pt = this.getLogicalPoint(e.clientX, e.clientY);
     const hx = this.headX;
@@ -1429,6 +1684,8 @@ export class GameEngine {
           this.burstDanmaku('harisen_save', 3, true);
           this.recordMvpGag('harisen_air_save');
           this.spawnPop(`+${gained} ⚡!`, item.x, item.y - 26, '#ffd60a');
+          this.unlockAchievement('harisen_savior');
+          this.chargeFeverGauge(28);
           this.pushHudSnapshot(true);
           return;
         }
@@ -1516,7 +1773,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' && this.phase !== 'title') return;
     if (this.wipingPointerId !== e.pointerId && this.snoutPullPointerId !== e.pointerId) return;
 
     const pt = this.getLogicalPoint(e.clientX, e.clientY);
@@ -1549,7 +1806,9 @@ export class GameEngine {
     this.drag = null;
 
     const slot = this.traySlots[d.slotIndex];
-    if (!slot || slot.cooldown > 0 || this.phase !== 'playing' || this.isPaused) return;
+    if (!slot || slot.cooldown > 0 || this.phase !== 'playing' || this.isPaused || this.introTimer > 0) {
+      return;
+    }
 
     const dist = Math.hypot(d.currX - d.startX, d.currY - d.startY);
     if (!d.moved || dist < 24) {
@@ -1653,6 +1912,12 @@ export class GameEngine {
 
     if (e.key === 'm' || e.key === 'M') {
       this.toggleMute();
+      return;
+    }
+
+    if (e.key === 'Escape' && this.phase === 'playing') {
+      e.preventDefault();
+      this.setPaused(!this.isPaused);
       return;
     }
 
@@ -1796,6 +2061,7 @@ export class GameEngine {
       this.telopMain = copy.telop;
       this.telopSub = copy.sub;
       this.zookeeperLine = copy.zookeeper;
+      this.chargeFeverGauge(12);
       return;
     }
 
@@ -1858,6 +2124,7 @@ export class GameEngine {
           ? `🔥 ドッキリ神回! +${gained}`
           : `🔥 PRANK JACKPOT! +${gained}`;
     this.spawnPop(prankText, hx, hy - 108, '#ffd60a');
+    this.chargeFeverGauge(18);
   }
 
   private handleItemConsumption(item: ThrownItem, isPerfect: boolean): void {
@@ -1928,10 +2195,13 @@ export class GameEngine {
         this.telopMain = copy.telop;
         this.telopSub = copy.sub;
         this.zookeeperLine = copy.zookeeper;
+        this.unlockAchievement('diet_miracle');
+        this.chargeFeverGauge(isPerfect ? 22 : 12);
         return;
       }
 
       // Ultimate 1mm Tiny Seed Record-Scratch Awkward Crow Silence & Lens Spit-Back!
+      this.unlockAchievement('first_tiny_seed');
       this.tinySeedStreak += 1;
       const streakCount = this.tinySeedStreak;
       const willEruptRage = streakCount >= 3;
@@ -2050,6 +2320,7 @@ export class GameEngine {
         this.spawnPop(`+${gained} ✨`, hx, hy - 102, '#00a8e8');
         this.setMood('shoujo_sparkle', 2.0);
         this.notifyMissionEvent('sparkle_dentist');
+        this.chargeFeverGauge(12);
         break;
       }
 
@@ -2075,6 +2346,7 @@ export class GameEngine {
         this.triggerNpc('tanaka', 'wig_burned', 3.4);
         this.burstDanmaku('wig_burned', 3, true);
         this.recordMvpGag('burn_tanaka_wig');
+        this.unlockAchievement('tanaka_bald');
         this.notifyMissionEvent('burn_tanaka_wig');
         break;
       }
@@ -2113,6 +2385,7 @@ export class GameEngine {
         this.triggerNpc('influencer', 'phone_stolen', 3.8);
         this.burstDanmaku('phone_stolen', 3, true);
         this.recordMvpGag('steal_influencer_phone');
+        this.unlockAchievement('influencer_99k');
         this.notifyMissionEvent('feed_influencer_phone');
         break;
       }
@@ -2159,33 +2432,17 @@ export class GameEngine {
         this.combo += 1;
         const gained = this.addScore(Math.round(def.baseScore * perfectMult * eventMult));
         this.awardCoins(20);
-        this.burstDanmaku('climax_fever', 3, true);
         this.recordMvpGag('sparkle_heartthrob');
-        this.triggerHaptic([24, 20, 32]);
         this.satisfaction = Math.min(100, this.satisfaction + def.satisfactionDelta);
         this.bloodSweat = Math.max(0, this.bloodSweat - 32);
-        this.isFever = true;
-        this.feverTimeLeft = FEVER_DURATION_SEC;
-        this.tailHazardActive = false;
-        this.tailHazardTimer = 0;
-        this.tailHazardProgress = 0;
-        this.endMicroEvent();
-        this.sound.playSfx('fever');
-        this.sound.startBgm('fever');
-        this.effects.triggerParticles('sparkles', mouthX, mouthY);
-        this.effects.triggerScreenShake(10, 0.4);
-        const feverText =
-          this.lang === 'zh'
-            ? '黃金狂熱 FEVER!!'
-            : this.lang === 'ja'
-              ? '黄金フィーバー突入!!'
-              : 'GOLDEN FEVER x2!!';
-        this.effects.triggerMangaImpact(feverText, 'fever', hx, hy - 82);
+        this.activateFever();
         this.spawnPop(`+${gained} FEVER!`, hx, hy - 108, '#ffd60a');
-        this.setMood('shoujo_sparkle', 1.8);
-        this.telopMain = feverText;
         break;
       }
+    }
+
+    if (isPerfect && isPositiveFood) {
+      this.chargeFeverGauge(10);
     }
   }
 
@@ -2246,6 +2503,7 @@ export class GameEngine {
       windDir: this.windDir,
       equippedCostume: this.equippedCostume,
       isClimax: this.isClimax,
+      danmakuEnabled: this.settings.danmakuEnabled,
     };
   }
 
@@ -2287,6 +2545,11 @@ export class GameEngine {
       isClimax: this.isClimax,
       peakRatingPct: this.peakRatingPct,
       mvpGag: this.mvpGag,
+      feverGauge: Math.max(0, Math.min(100, Math.round(this.feverGauge))),
+      stageBestRanks: { ...this.stageBestRanks },
+      unlockedAchievements: Array.from(this.unlockedAchievements),
+      recentAchievement: this.recentAchievement ? { ...this.recentAchievement } : null,
+      settings: { ...this.settings },
     };
   }
 
@@ -2376,6 +2639,14 @@ export class GameEngine {
   private update(dt: number): void {
     if (this.isPaused) return;
 
+    if (this.achievementToastTimer > 0) {
+      this.achievementToastTimer = Math.max(0, this.achievementToastTimer - dt);
+      if (this.achievementToastTimer <= 0) {
+        this.recentAchievement = null;
+        this.pushHudSnapshot(true);
+      }
+    }
+
     this.time += dt;
     this.effects.update(dt);
     this.showtime.update(dt, this.logicalW);
@@ -2452,16 +2723,30 @@ export class GameEngine {
 
     if (this.phase === 'title') {
       this.headOffsetX = Math.sin(this.time * 0.85) * 18;
-      this.titleMoodTimer -= dt;
-      if (this.titleMoodTimer <= 0) {
-        this.titleMoodTimer = 2.4 + Math.random() * 1.4;
-        this.mood = this.mood === 'mouth_open' ? 'idle' : 'mouth_open';
+      if (this.nostrilGaspTimer <= 0 && this.snoutPullPointerId === null) {
+        this.titleMoodTimer -= dt;
+        if (this.titleMoodTimer <= 0) {
+          this.titleMoodTimer = 2.4 + Math.random() * 1.4;
+          this.mood = this.mood === 'mouth_open' ? 'idle' : 'mouth_open';
+        }
       }
       this.updateMouthLerp(dt);
       return;
     }
 
     if (this.phase !== 'playing') {
+      this.updateMouthLerp(dt);
+      return;
+    }
+
+    // 1.2s TV Clapperboard Episode Intro (keeps countdown, throws & hazards paused)
+    if (this.introTimer > 0) {
+      this.introTimer = Math.max(0, this.introTimer - dt);
+      const progress = Math.max(0, Math.min(1, 1 - this.introTimer / INTRO_DURATION_SEC));
+      if (!this.introClapPlayed && progress >= INTRO_CLAP_PROGRESS) {
+        this.introClapPlayed = true;
+        this.sound.playSfx('clapperboard');
+      }
       this.updateMouthLerp(dt);
       return;
     }
@@ -2523,6 +2808,7 @@ export class GameEngine {
       if (nowClimax && !this.climaxTriggered) {
         this.climaxTriggered = true;
         this.isClimax = true;
+        this.sound.setClimaxTempo(true);
         this.sound.playSfx('fever');
         this.sound.speakGagVoice(this.lang, getGagVoiceLine(this.lang, 'climax_rush'), 'hype');
         this.burstDanmaku('climax_fever', 4, true);
@@ -3076,8 +3362,11 @@ export class GameEngine {
     this.drag = null;
     this.wipingPointerId = null;
     this.snoutPullPointerId = null;
+    this.introTimer = 0;
+    this.introClapPlayed = false;
     this.isClimax = false;
     this.climaxTriggered = false;
+    this.sound.setClimaxTempo(false);
     this.hitstopTimer = 0;
     this.tailHazardActive = false;
     this.tailHazardProgress = 0;
@@ -3087,6 +3376,19 @@ export class GameEngine {
     if (outcome === 'stage_clear') {
       if (this.mode !== 'sandbox') {
         this.awardCoins(120);
+      }
+      if (this.mode === 'variety') {
+        const ratio = this.score / Math.max(1, this.stageConfig.targetScore);
+        const rank: StageRank =
+          ratio >= 1.65 ? 'S' : ratio >= 1.25 ? 'A' : ratio >= 0.95 ? 'B' : 'C';
+        const prevRank = this.stageBestRanks[this.stageNumber];
+        if (!prevRank || RANK_ORDER[rank] > RANK_ORDER[prevRank]) {
+          this.stageBestRanks[this.stageNumber] = rank;
+          this.persistSave();
+        }
+        if (rank === 'S') {
+          this.unlockAchievement('s_rank_legend');
+        }
       }
       this.sound.playSfx('stage_clear');
       this.effects.triggerParticles('sparkles', this.headX, this.headY - 30);
@@ -3187,6 +3489,24 @@ export class GameEngine {
 
     // Screen-space variety show overlays (speed lines, harisen fan, mosaic censor, manga text)
     this.effects.renderOverlays(ctx, this.logicalW, this.logicalH);
+
+    // 1.2s TV Clapperboard Episode Intro overlay
+    if (this.introTimer > 0 && this.phase === 'playing') {
+      const ui = getUiText(this.lang);
+      const stageTag = this.stageNumber >= 4 ? 'ST.SP' : `ST.${this.stageNumber}`;
+      const stageTitle = ui.stageTitles[this.stageNumber]?.name ?? stageTag;
+      const goalText = `${ui.targetLabel} ${this.stageConfig.targetScore.toLocaleString()}`;
+      const progress = Math.max(0, Math.min(1, 1 - this.introTimer / INTRO_DURATION_SEC));
+      this.showtime.renderClapperboardIntro(
+        ctx,
+        this.logicalW,
+        this.logicalH,
+        progress,
+        stageTag,
+        stageTitle,
+        goalText,
+      );
+    }
   }
 
   private renderTrapDisposalZones(ctx: CanvasRenderingContext2D): void {

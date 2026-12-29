@@ -1,20 +1,25 @@
 import type {
+  AchievementId,
   CostumeId,
   CravingType,
   DirectorMissionKind,
   DirectorMissionSnapshot,
   GameMode,
+  GameSettings,
   HippoMood,
   HudSnapshot,
   ItemId,
   Language,
   MvpGagId,
+  StageRank,
 } from '../types';
 import {
+  getAchievementCatalog,
   getCostumeCatalog,
   getDirectorMissionCopy,
   getEncyclopediaMeta,
   getMvpGagTitle,
+  getRetailUiCopy,
   getUiText,
 } from '../i18n/locales';
 import { ALL_ITEM_IDS, ITEM_CATALOG } from '../items/ItemCatalog';
@@ -30,6 +35,7 @@ export interface HudCallbacks {
   onCaptureMeme: () => void;
   onSetPaused: (paused: boolean) => void;
   onSelectCostume: (costumeId: CostumeId) => void;
+  onUpdateSettings: (patch: Partial<GameSettings>) => void;
 }
 
 const GUIDE_SEEN_KEY = 'kaba_taro_guide_seen_v2';
@@ -576,9 +582,12 @@ export class HudController {
   private encyclopediaOpen = false;
   private guideOpen = false;
   private wardrobeOpen = false;
+  private pauseOpen = false;
+  private collectionTab: 'faces' | 'achievements' = 'faces';
   private sandboxCollapsed = false;
   private pendingStart: { mode: GameMode; stage?: number } | null = null;
   private isAppPaused = false;
+  private lastSnapshotPaused = false;
 
   // Cached state for minimal DOM updates (never rebuild whole tree at 60fps)
   private lastLang: Language | null = null;
@@ -601,6 +610,8 @@ export class HudController {
   private lastTimeDisplay = '';
   private lastSatisfaction = -1;
   private lastBloodSweat = -1;
+  private lastFeverGaugePct = -1;
+  private lastStageRanksKey = '';
   private lastCraving: CravingType | null = null;
   private lastMood: HippoMood | null = null;
   private lastZookeeperReaction: ZookeeperReaction | null = null;
@@ -617,6 +628,17 @@ export class HudController {
   private lastUmbrella = false;
   private lastUnlockedKey = '';
   private lastEncyclopediaRenderKey = '';
+  private lastUnlockedAchievementsKey = '';
+  private lastUnlockedAchievementsList: AchievementId[] = [];
+  private lastAchievementsRenderKey = '';
+  private lastRecentAchievementKey = '';
+  private lastSettings: GameSettings = {
+    bgmEnabled: true,
+    sfxEnabled: true,
+    voiceEnabled: true,
+    danmakuEnabled: true,
+  };
+  private lastSettingsKey = '';
   private lastKanpeKey = '';
   private lastKanpeKind: DirectorMissionKind | null = null;
   private lastKanpeStatus: DirectorMissionSnapshot['status'] | null = null;
@@ -627,6 +649,7 @@ export class HudController {
   private brandText!: HTMLElement;
   private menuBtn!: HTMLButtonElement;
   private menuBtnText!: HTMLElement;
+  private pauseBtn!: HTMLButtonElement;
   private statsGroup!: HTMLElement;
   private stagePill!: HTMLElement;
   private timerPill!: HTMLElement;
@@ -642,6 +665,10 @@ export class HudController {
   private bloodLabelEl!: HTMLElement;
   private bloodValEl!: HTMLElement;
   private bloodFill!: HTMLElement;
+  private feverPill!: HTMLElement;
+  private feverLabelEl!: HTMLElement;
+  private feverValEl!: HTMLElement;
+  private feverFill!: HTMLElement;
   private cravingChip!: HTMLElement;
   private helpBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
@@ -663,6 +690,7 @@ export class HudController {
   private microEventTitleEl!: HTMLElement;
   private microEventTimerEl!: HTMLElement;
   private screenWipePill!: HTMLElement;
+  private achievementToast!: HTMLElement;
   private wipeBox!: HTMLElement;
   private wipeBadge!: HTMLElement;
   private zookeeperAvatar!: HTMLElement;
@@ -693,6 +721,7 @@ export class HudController {
   private startSandboxBtn!: HTMLButtonElement;
   private stageSelectorLabel!: HTMLElement;
   private stageNumBtns: HTMLButtonElement[] = [];
+  private stageRankBadges: HTMLElement[] = [];
   private howToPlayBtn!: HTMLButtonElement;
   private encyclopediaBtn!: HTMLButtonElement;
   private wardrobeBtn!: HTMLButtonElement;
@@ -726,7 +755,20 @@ export class HudController {
   private encyclopediaTitle!: HTMLElement;
   private encyclopediaCount!: HTMLElement;
   private closeEncyclopediaBtn!: HTMLButtonElement;
+  private tabFacesBtn!: HTMLButtonElement;
+  private tabAchievementsBtn!: HTMLButtonElement;
   private encyclopediaGrid!: HTMLElement;
+  private achievementsGrid!: HTMLElement;
+
+  private pauseBackdrop!: HTMLElement;
+  private pauseTitleEl!: HTMLElement;
+  private resumeBtn!: HTMLButtonElement;
+  private pauseRestartBtn!: HTMLButtonElement;
+  private pauseQuitBtn!: HTMLButtonElement;
+  private settingToggleBtns!: Record<
+    keyof GameSettings,
+    { btn: HTMLButtonElement; labelEl: HTMLElement; stateEl: HTMLElement }
+  >;
 
   private wardrobeBackdrop!: HTMLElement;
   private wardrobeTitleEl!: HTMLElement;
@@ -783,7 +825,7 @@ export class HudController {
     const activePhase = phaseOverride ?? this.lastPhase;
     const shouldPause =
       activePhase === 'playing' &&
-      (this.guideOpen || this.encyclopediaOpen || this.wardrobeOpen);
+      (this.guideOpen || this.encyclopediaOpen || this.wardrobeOpen || this.pauseOpen);
     if (shouldPause !== this.isAppPaused) {
       this.isAppPaused = shouldPause;
       this.callbacks.onSetPaused(shouldPause);
@@ -832,9 +874,15 @@ export class HudController {
     this.menuBtnText = el('span', 'menu-btn-text', CHROME_COPY.zh.menuShort);
     this.menuBtn.append(menuIcon, this.menuBtnText);
     this.menuBtn.addEventListener('click', () => {
+      if (this.lastPhase === 'playing') {
+        this.openPauseModal();
+        return;
+      }
       this.pendingStart = null;
       this.closeEncyclopedia();
       this.closeWardrobe();
+      this.pauseOpen = false;
+      this.pauseBackdrop.classList.add('is-hidden');
       if (this.guideOpen) {
         this.guideOpen = false;
         this.guideModalBackdrop.classList.add('is-hidden');
@@ -842,7 +890,21 @@ export class HudController {
       this.syncPauseState('title');
       this.callbacks.onReturnToTitle();
     });
-    topLeft.append(this.brandChip, this.menuBtn);
+
+    this.pauseBtn = el('button', 'comic-btn icon-btn pause-icon-btn is-hidden');
+    this.pauseBtn.id = 'btn-pause';
+    this.pauseBtn.type = 'button';
+    this.pauseBtn.setAttribute('aria-label', 'Pause');
+    this.pauseBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="#181c28"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="#181c28"/></svg>';
+    this.pauseBtn.addEventListener('click', () => {
+      if (this.pauseOpen) {
+        this.closePauseModal();
+      } else {
+        this.openPauseModal();
+      }
+    });
+    topLeft.append(this.brandChip, this.menuBtn, this.pauseBtn);
 
     // Center live gameplay stats (1 row on desktop, clean 2-row flex layout on mobile via display: contents)
     this.statsGroup = el('div', 'top-bar-stats is-hidden');
@@ -893,8 +955,21 @@ export class HudController {
     bloodTrack.appendChild(this.bloodFill);
     this.bloodMeter.append(bloodHead, bloodTrack);
 
+    this.feverPill = el('div', 'hud-meter hud-fever-pill');
+    const feverHead = el('div', 'hud-meter-head');
+    const feverLabelWrap = el('span', 'hud-meter-label-wrap');
+    feverLabelWrap.appendChild(el('span', undefined, '🔥'));
+    this.feverLabelEl = el('span', 'hud-meter-label-text', 'FEVER');
+    feverLabelWrap.appendChild(this.feverLabelEl);
+    this.feverValEl = el('span', undefined, '0%');
+    feverHead.append(feverLabelWrap, this.feverValEl);
+    const feverTrack = el('div', 'hud-meter-track hud-fever-track');
+    this.feverFill = el('div', 'hud-meter-fill hud-fever-fill');
+    feverTrack.appendChild(this.feverFill);
+    this.feverPill.append(feverHead, feverTrack);
+
     this.cravingChip = el('div', 'craving-chip');
-    statsRowMeters.append(satMeter, this.bloodMeter, this.cravingChip);
+    statsRowMeters.append(satMeter, this.bloodMeter, this.feverPill, this.cravingChip);
 
     this.statsGroup.append(statsRowMain, statsRowMeters);
 
@@ -1102,10 +1177,15 @@ export class HudController {
     const stageSelector = el('div', 'stage-selector');
     this.stageSelectorLabel = el('span', 'stage-chip-label');
     stageSelector.appendChild(this.stageSelectorLabel);
+    this.stageNumBtns = [];
+    this.stageRankBadges = [];
     for (const num of [1, 2, 3, 4]) {
       const isSp = num === 4;
-      const sBtn = el('button', isSp ? 'stage-num-btn is-sp' : 'stage-num-btn', isSp ? 'SP' : String(num));
+      const sBtn = el('button', isSp ? 'stage-num-btn is-sp' : 'stage-num-btn');
       sBtn.type = 'button';
+      const numLabel = el('span', 'stage-num-label', isSp ? 'SP' : String(num));
+      const rankBadge = el('span', 'stage-rank-badge is-hidden');
+      sBtn.append(numLabel, rankBadge);
       if (num === this.selectedStage) sBtn.classList.add('is-selected');
       sBtn.addEventListener('click', () => {
         this.selectedStage = num;
@@ -1114,6 +1194,7 @@ export class HudController {
         }
       });
       this.stageNumBtns.push(sBtn);
+      this.stageRankBadges.push(rankBadge);
       stageSelector.appendChild(sBtn);
     }
     primaryRow.append(this.startVarietyBtn, stageSelector);
@@ -1243,7 +1324,7 @@ export class HudController {
     );
     this.resultBackdrop.appendChild(resultCard);
 
-    // Face Encyclopedia Modal (13 HippoMood cards)
+    // Face Encyclopedia & Achievements 2-Tab Collection Book Modal
     this.encyclopediaBackdrop = el('div', 'encyclopedia-backdrop is-hidden');
     this.encyclopediaBackdrop.addEventListener('click', (evt) => {
       if (evt.target === this.encyclopediaBackdrop) {
@@ -1263,9 +1344,111 @@ export class HudController {
     this.closeEncyclopediaBtn.addEventListener('click', () => this.closeEncyclopedia());
     encHeader.append(encTitleWrap, this.closeEncyclopediaBtn);
 
+    const collectionTabs = el('div', 'collection-tabs');
+    collectionTabs.setAttribute('role', 'tablist');
+    this.tabFacesBtn = el('button', 'comic-btn collection-tab-btn is-active');
+    this.tabFacesBtn.id = 'btn-tab-faces';
+    this.tabFacesBtn.type = 'button';
+    this.tabFacesBtn.setAttribute('role', 'tab');
+    this.tabFacesBtn.setAttribute('aria-selected', 'true');
+    this.tabFacesBtn.addEventListener('click', () => this.setCollectionTab('faces'));
+
+    this.tabAchievementsBtn = el('button', 'comic-btn collection-tab-btn');
+    this.tabAchievementsBtn.id = 'btn-tab-achievements';
+    this.tabAchievementsBtn.type = 'button';
+    this.tabAchievementsBtn.setAttribute('role', 'tab');
+    this.tabAchievementsBtn.setAttribute('aria-selected', 'false');
+    this.tabAchievementsBtn.addEventListener('click', () => this.setCollectionTab('achievements'));
+    collectionTabs.append(this.tabFacesBtn, this.tabAchievementsBtn);
+
     this.encyclopediaGrid = el('div', 'encyclopedia-grid');
-    encModal.append(encHeader, this.encyclopediaGrid);
+    this.achievementsGrid = el('div', 'achievements-grid is-hidden');
+    encModal.append(encHeader, collectionTabs, this.encyclopediaGrid, this.achievementsGrid);
     this.encyclopediaBackdrop.appendChild(encModal);
+
+    // Pause & Granular Settings Modal (mounted directly in #ui-root to avoid stage overflow clipping)
+    this.pauseBackdrop = el('div', 'pause-backdrop is-hidden');
+    this.pauseBackdrop.id = 'pause-modal';
+    this.pauseBackdrop.setAttribute('role', 'dialog');
+    this.pauseBackdrop.setAttribute('aria-modal', 'true');
+    this.pauseBackdrop.addEventListener('click', (evt) => {
+      if (evt.target === this.pauseBackdrop) {
+        this.closePauseModal();
+      }
+    });
+    const pauseModal = el('div', 'pause-modal');
+    const pauseHeader = el('div', 'pause-header');
+    this.pauseTitleEl = el('h2', 'pause-title');
+    pauseHeader.appendChild(this.pauseTitleEl);
+
+    const settingsGrid = el('div', 'pause-settings-grid');
+    const settingDefs: Array<{ key: keyof GameSettings; id: string; icon: string }> = [
+      { key: 'bgmEnabled', id: 'btn-toggle-bgm', icon: '🎵' },
+      { key: 'sfxEnabled', id: 'btn-toggle-sfx', icon: '🔊' },
+      { key: 'voiceEnabled', id: 'btn-toggle-voice', icon: '🗣️' },
+      { key: 'danmakuEnabled', id: 'btn-toggle-danmaku', icon: '💬' },
+    ];
+    this.settingToggleBtns = {} as Record<
+      keyof GameSettings,
+      { btn: HTMLButtonElement; labelEl: HTMLElement; stateEl: HTMLElement }
+    >;
+    for (const def of settingDefs) {
+      const btn = el('button', 'comic-btn setting-toggle-btn is-on');
+      btn.id = def.id;
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', 'true');
+      const labelWrap = el('span', 'setting-toggle-label-wrap');
+      const iconEl = el('span', 'setting-toggle-icon', def.icon);
+      const labelEl = el('span', 'setting-toggle-label');
+      labelWrap.append(iconEl, labelEl);
+      const stateEl = el('span', 'setting-toggle-pill', 'ON');
+      btn.append(labelWrap, stateEl);
+      btn.addEventListener('click', () => this.handleToggleSetting(def.key));
+      this.settingToggleBtns[def.key] = { btn, labelEl, stateEl };
+      settingsGrid.appendChild(btn);
+    }
+
+    const pauseActions = el('div', 'pause-actions-stack');
+    this.resumeBtn = el('button', 'comic-btn btn-matcha pause-action-btn');
+    this.resumeBtn.id = 'btn-resume';
+    this.resumeBtn.type = 'button';
+    this.resumeBtn.addEventListener('click', () => this.closePauseModal());
+
+    this.pauseRestartBtn = el('button', 'comic-btn btn-yuzu pause-action-btn');
+    this.pauseRestartBtn.id = 'btn-pause-restart';
+    this.pauseRestartBtn.type = 'button';
+    this.pauseRestartBtn.addEventListener('click', () => {
+      const mode = this.lastMode ?? 'variety';
+      const stg = mode === 'variety' ? Math.max(1, this.lastStage) : undefined;
+      this.pauseOpen = false;
+      this.pauseBackdrop.classList.add('is-hidden');
+      this.isAppPaused = false;
+      this.lastSnapshotPaused = false;
+      this.callbacks.onSetPaused(false);
+      this.callbacks.onStartGame(mode, stg);
+    });
+
+    this.pauseQuitBtn = el('button', 'comic-btn btn-vermilion pause-action-btn');
+    this.pauseQuitBtn.id = 'btn-pause-quit';
+    this.pauseQuitBtn.type = 'button';
+    this.pauseQuitBtn.addEventListener('click', () => {
+      this.pendingStart = null;
+      this.closeEncyclopedia();
+      this.closeWardrobe();
+      this.pauseOpen = false;
+      this.pauseBackdrop.classList.add('is-hidden');
+      if (this.guideOpen) {
+        this.guideOpen = false;
+        this.guideModalBackdrop.classList.add('is-hidden');
+      }
+      this.lastSnapshotPaused = false;
+      this.syncPauseState('title');
+      this.callbacks.onReturnToTitle();
+    });
+
+    pauseActions.append(this.resumeBtn, this.pauseRestartBtn, this.pauseQuitBtn);
+    pauseModal.append(pauseHeader, settingsGrid, pauseActions);
+    this.pauseBackdrop.appendChild(pauseModal);
 
     // Costume Wardrobe Modal (mounted directly in #ui-root to avoid stage overflow clipping)
     this.wardrobeBackdrop = el('div', 'wardrobe-backdrop is-hidden');
@@ -1346,6 +1529,11 @@ export class HudController {
     guideModal.append(guideHeader, guideGrid, guideFooter);
     this.guideModalBackdrop.appendChild(guideModal);
 
+    // Non-blocking Achievement Unlock Toast (below modals)
+    this.achievementToast = el('div', 'achievement-toast is-hidden');
+    this.achievementToast.setAttribute('role', 'status');
+    this.achievementToast.setAttribute('aria-live', 'polite');
+
     // Camera shutter flash layer
     this.shutterFlash = el('div', 'shutter-flash');
 
@@ -1355,6 +1543,7 @@ export class HudController {
       this.sandboxDrawer,
       this.umbrellaBtn,
       this.titleOverlay,
+      this.achievementToast,
       this.resultBackdrop,
       this.encyclopediaBackdrop,
       this.shutterFlash
@@ -1372,9 +1561,97 @@ export class HudController {
       topBar,
       this.stageOverlay,
       telopBar,
+      this.pauseBackdrop,
       this.wardrobeBackdrop,
       this.guideModalBackdrop
     );
+  }
+
+  public openPauseModal(): void {
+    if (this.lastPhase !== null && this.lastPhase !== 'playing') return;
+    if (this.guideOpen) {
+      this.guideOpen = false;
+      this.guideModalBackdrop.classList.add('is-hidden');
+    }
+    if (this.encyclopediaOpen) {
+      this.encyclopediaOpen = false;
+      this.encyclopediaBackdrop.classList.add('is-hidden');
+    }
+    if (this.wardrobeOpen) {
+      this.wardrobeOpen = false;
+      this.wardrobeBackdrop.classList.add('is-hidden');
+    }
+    this.pauseOpen = true;
+    this.pauseBackdrop.classList.remove('is-hidden');
+    this.updateSettingsToggleUi(this.lastLang ?? 'zh', this.lastSettings);
+    this.syncPauseState();
+  }
+
+  private closePauseModal(): void {
+    if (!this.pauseOpen) return;
+    this.pauseOpen = false;
+    this.pauseBackdrop.classList.add('is-hidden');
+    this.syncPauseState();
+  }
+
+  private handleToggleSetting(key: keyof GameSettings): void {
+    const nextVal = !this.lastSettings[key];
+    this.lastSettings = { ...this.lastSettings, [key]: nextVal };
+    this.lastSettingsKey = `${this.lastSettings.bgmEnabled ? 1 : 0}${this.lastSettings.sfxEnabled ? 1 : 0}${this.lastSettings.voiceEnabled ? 1 : 0}${this.lastSettings.danmakuEnabled ? 1 : 0}`;
+    this.updateSettingsToggleUi(this.lastLang ?? 'zh', this.lastSettings);
+    this.callbacks.onUpdateSettings({ [key]: nextVal });
+  }
+
+  private updateSettingsToggleUi(lang: Language, settings: GameSettings): void {
+    const retail = getRetailUiCopy(lang);
+    const labelMap: Record<keyof GameSettings, string> = {
+      bgmEnabled: retail.bgmToggle,
+      sfxEnabled: retail.sfxToggle,
+      voiceEnabled: retail.voiceToggle,
+      danmakuEnabled: retail.danmakuToggle,
+    };
+    for (const key of ['bgmEnabled', 'sfxEnabled', 'voiceEnabled', 'danmakuEnabled'] as const) {
+      const refs = this.settingToggleBtns[key];
+      const on = settings[key];
+      refs.labelEl.textContent = labelMap[key].replace(/^[^\p{L}\p{N}]+\s*/u, '');
+      refs.stateEl.textContent = on ? 'ON' : 'OFF';
+      refs.btn.classList.toggle('is-on', on);
+      refs.btn.classList.toggle('is-off', !on);
+      refs.btn.setAttribute('aria-pressed', String(on));
+    }
+  }
+
+  private setCollectionTab(tab: 'faces' | 'achievements'): void {
+    this.collectionTab = tab;
+    const isFaces = tab === 'faces';
+    this.tabFacesBtn.classList.toggle('is-active', isFaces);
+    this.tabFacesBtn.setAttribute('aria-selected', String(isFaces));
+    this.tabAchievementsBtn.classList.toggle('is-active', !isFaces);
+    this.tabAchievementsBtn.setAttribute('aria-selected', String(!isFaces));
+    this.encyclopediaGrid.classList.toggle('is-hidden', !isFaces);
+    this.achievementsGrid.classList.toggle('is-hidden', isFaces);
+    const lang = this.lastLang ?? 'zh';
+    if (!isFaces) {
+      this.renderAchievements(lang, this.lastUnlockedAchievementsList);
+    }
+    this.updateCollectionHeaderCount(lang);
+  }
+
+  private updateCollectionHeaderCount(lang: Language): void {
+    const unlockedMoodsCount = this.lastUnlockedKey ? this.lastUnlockedKey.split(',').length : 0;
+    const totalMoods = getEncyclopediaMeta(lang).length;
+    const unlockedAchCount = this.lastUnlockedAchievementsList.length;
+    const totalAch = getAchievementCatalog(lang).length;
+    const chrome = CHROME_COPY[lang];
+    const retail = getRetailUiCopy(lang);
+    this.encyclopediaTitle.textContent =
+      this.collectionTab === 'faces' ? chrome.encyclopediaTitle : retail.tabAchievements;
+    this.tabFacesBtn.textContent = `${retail.tabFaces} (${unlockedMoodsCount}/${totalMoods})`;
+    this.tabAchievementsBtn.textContent = `${retail.tabAchievements} (${unlockedAchCount}/${totalAch})`;
+    this.encyclopediaCount.textContent =
+      this.collectionTab === 'faces'
+        ? `${unlockedMoodsCount} / ${totalMoods}`
+        : `${unlockedAchCount} / ${totalAch}`;
   }
 
   private openEncyclopedia(): void {
@@ -1386,12 +1663,19 @@ export class HudController {
       this.wardrobeOpen = false;
       this.wardrobeBackdrop.classList.add('is-hidden');
     }
+    if (this.pauseOpen) {
+      this.pauseOpen = false;
+      this.pauseBackdrop.classList.add('is-hidden');
+    }
     this.encyclopediaOpen = true;
     this.encyclopediaBackdrop.classList.remove('is-hidden');
+    const lang = this.lastLang ?? 'zh';
     this.renderEncyclopedia(
-      this.lastLang ?? 'zh',
+      lang,
       this.lastUnlockedKey ? (this.lastUnlockedKey.split(',') as HippoMood[]) : []
     );
+    this.renderAchievements(lang, this.lastUnlockedAchievementsList);
+    this.setCollectionTab(this.collectionTab);
     this.syncPauseState();
   }
 
@@ -1410,6 +1694,10 @@ export class HudController {
     if (this.encyclopediaOpen) {
       this.encyclopediaOpen = false;
       this.encyclopediaBackdrop.classList.add('is-hidden');
+    }
+    if (this.pauseOpen) {
+      this.pauseOpen = false;
+      this.pauseBackdrop.classList.add('is-hidden');
     }
     this.wardrobeOpen = true;
     this.wardrobeBackdrop.classList.remove('is-hidden');
@@ -1438,6 +1726,10 @@ export class HudController {
       this.wardrobeOpen = false;
       this.wardrobeBackdrop.classList.add('is-hidden');
     }
+    if (this.pauseOpen) {
+      this.pauseOpen = false;
+      this.pauseBackdrop.classList.add('is-hidden');
+    }
     this.guideOpen = true;
     this.guideModalBackdrop.classList.remove('is-hidden');
     this.syncPauseState();
@@ -1464,15 +1756,19 @@ export class HudController {
   private applyLanguage(lang: Language): void {
     const ui = getUiText(lang);
     const chrome = CHROME_COPY[lang];
+    const retail = getRetailUiCopy(lang);
 
     this.brandText.textContent = chrome.brandLabel;
     this.menuBtnText.textContent = chrome.menuShort;
     this.menuBtn.setAttribute('aria-label', chrome.menuShort);
+    this.pauseBtn.setAttribute('aria-label', retail.pauseTitle);
+    this.pauseBtn.title = retail.pauseTitle;
     this.helpBtn.setAttribute('aria-label', chrome.helpAria);
     this.helpBtn.title = chrome.helpAria;
     this.scoreLabelEl.textContent = ui.scoreLabel;
     this.satisfactionLabelEl.textContent = ui.satisfactionLabel;
     this.bloodLabelEl.textContent = ui.bloodSweatLabel;
+    this.feverLabelEl.textContent = 'FEVER';
     this.wipeBadge.textContent = chrome.liveTvBadge;
     this.climaxBanner.textContent = chrome.climaxBanner;
 
@@ -1515,6 +1811,13 @@ export class HudController {
 
     this.encyclopediaTitle.textContent = chrome.encyclopediaTitle;
     this.closeEncyclopediaBtn.textContent = `✕ ${chrome.closeLabel}`;
+    this.updateCollectionHeaderCount(lang);
+
+    this.pauseTitleEl.textContent = retail.pauseTitle;
+    this.resumeBtn.textContent = retail.resumeBtn;
+    this.pauseRestartBtn.textContent = retail.restartBtn;
+    this.pauseQuitBtn.textContent = retail.quitBtn;
+    this.updateSettingsToggleUi(lang, this.lastSettings);
 
     this.wardrobeTitleEl.textContent = chrome.wardrobeTitle;
     this.closeWardrobeBtn.textContent = `✕ ${chrome.closeLabel}`;
@@ -1545,7 +1848,6 @@ export class HudController {
     const unlockedSet = new Set<HippoMood>(unlockedMoods);
     const metaList = getEncyclopediaMeta(lang);
 
-    this.encyclopediaCount.textContent = `${unlockedSet.size} / ${metaList.length}`;
     this.encyclopediaGrid.innerHTML = '';
 
     for (const entry of metaList) {
@@ -1563,6 +1865,37 @@ export class HudController {
       );
       card.append(top, desc);
       this.encyclopediaGrid.appendChild(card);
+    }
+  }
+
+  private renderAchievements(lang: Language, unlockedIds: AchievementId[]): void {
+    const key = `${lang}|${unlockedIds.slice().sort().join(',')}`;
+    if (key === this.lastAchievementsRenderKey) return;
+    this.lastAchievementsRenderKey = key;
+
+    const unlockedSet = new Set<AchievementId>(unlockedIds);
+    const catalog = getAchievementCatalog(lang);
+    this.achievementsGrid.innerHTML = '';
+
+    for (const entry of catalog) {
+      const isUnlocked = unlockedSet.has(entry.id);
+      const card = el(
+        'article',
+        isUnlocked ? 'achievement-card is-unlocked' : 'achievement-card is-locked'
+      );
+      const top = el('div', 'achievement-card-top');
+      const iconEl = el('span', 'achievement-card-icon', entry.icon);
+      const rewardEl = el(
+        'span',
+        isUnlocked ? 'achievement-reward-badge is-unlocked' : 'achievement-reward-badge',
+        isUnlocked ? `✓ +🪙 ${entry.rewardCoins}` : `+🪙 ${entry.rewardCoins}`
+      );
+      top.append(iconEl, rewardEl);
+
+      const nameEl = el('h3', 'achievement-card-name', entry.name);
+      const descEl = el('p', 'achievement-card-desc', entry.desc);
+      card.append(top, nameEl, descEl);
+      this.achievementsGrid.appendChild(card);
     }
   }
 
@@ -1623,7 +1956,7 @@ export class HudController {
         actionBtn.classList.add('btn-yuzu');
         actionBtn.textContent = `🪙 ${item.price} ${chrome.wardrobeUnlockSuffix}`;
       } else {
-        actionBtn.classList.add('is-locked-btn');
+        actionBtn.classList.add('is-locked-btn', 'is-locked-cant-afford');
         actionBtn.textContent = `🪙 ${item.price} ${chrome.wardrobeUnlockSuffix}`;
         actionBtn.disabled = true;
         actionBtn.setAttribute('aria-disabled', 'true');
@@ -1666,6 +1999,10 @@ export class HudController {
         this.wardrobeOpen = false;
         this.wardrobeBackdrop.classList.add('is-hidden');
       }
+      if (!isPlaying && this.pauseOpen) {
+        this.pauseOpen = false;
+        this.pauseBackdrop.classList.add('is-hidden');
+      }
       this.syncPauseState(snapshot.phase);
     }
 
@@ -1683,6 +2020,7 @@ export class HudController {
     if (phaseChanged || modeChanged) {
       this.statsGroup.classList.toggle('is-hidden', !isPlaying);
       this.menuBtn.classList.toggle('is-hidden', !isPlaying);
+      this.pauseBtn.classList.toggle('is-hidden', !isPlaying);
       this.brandChip.classList.toggle('is-hidden', isPlaying);
 
       this.wipeBox.classList.toggle('is-hidden', !isPlaying);
@@ -1691,6 +2029,52 @@ export class HudController {
       this.umbrellaBtn.classList.toggle('is-hidden', !isPlaying);
       this.titleOverlay.classList.toggle('is-hidden', !isTitle);
       this.resultBackdrop.classList.toggle('is-hidden', !isResult);
+    }
+
+    // Synchronize Pause modal automatically with GameEngine's isPaused (e.g. Escape / visibilitychange / blur)
+    if (isPlaying) {
+      const noOtherModalOpen = !this.guideOpen && !this.encyclopediaOpen && !this.wardrobeOpen;
+      if (snapshot.isPaused && !this.pauseOpen && noOtherModalOpen) {
+        this.pauseOpen = true;
+        this.isAppPaused = true;
+        this.pauseBackdrop.classList.remove('is-hidden');
+        this.updateSettingsToggleUi(snapshot.lang, this.lastSettings);
+      } else if (!snapshot.isPaused && this.lastSnapshotPaused && this.pauseOpen) {
+        this.pauseOpen = false;
+        this.isAppPaused = false;
+        this.pauseBackdrop.classList.add('is-hidden');
+      }
+    }
+    this.lastSnapshotPaused = snapshot.isPaused;
+
+    // Granular Settings sync
+    if (snapshot.settings) {
+      const s = snapshot.settings;
+      const sKey = `${s.bgmEnabled ? 1 : 0}${s.sfxEnabled ? 1 : 0}${s.voiceEnabled ? 1 : 0}${s.danmakuEnabled ? 1 : 0}`;
+      if (sKey !== this.lastSettingsKey || langChanged) {
+        this.lastSettings = { ...s };
+        this.lastSettingsKey = sKey;
+        this.updateSettingsToggleUi(snapshot.lang, this.lastSettings);
+      }
+    }
+
+    // Stage selector mastery rank badges
+    const ranks = snapshot.stageBestRanks;
+    const ranksKey = [1, 2, 3, 4].map((n) => `${n}:${ranks?.[n] ?? ''}`).join('|');
+    if (ranksKey !== this.lastStageRanksKey) {
+      this.lastStageRanksKey = ranksKey;
+      for (let i = 0; i < 4; i++) {
+        const badgeEl = this.stageRankBadges[i];
+        if (!badgeEl) continue;
+        const rank: StageRank | undefined = ranks?.[i + 1];
+        if (rank) {
+          badgeEl.textContent = rank;
+          badgeEl.className = `stage-rank-badge rank-${rank}`;
+        } else {
+          badgeEl.textContent = '';
+          badgeEl.className = 'stage-rank-badge is-hidden';
+        }
+      }
     }
 
     if (langChanged || snapshot.stageNumber !== this.lastStage || modeChanged) {
@@ -1801,6 +2185,17 @@ export class HudController {
       this.bloodFill.style.width = `${bsPct}%`;
       this.bloodMeter.classList.toggle('is-danger', bsPct >= 70);
       this.lastBloodSweat = bsPct;
+    }
+
+    // Skill Fever Gauge meter
+    const feverPct = snapshot.isFever
+      ? 100
+      : Math.max(0, Math.min(100, Math.round(snapshot.feverGauge ?? 0)));
+    if (feverPct !== this.lastFeverGaugePct || snapshot.isFever !== this.lastFever) {
+      this.feverValEl.textContent = snapshot.isFever ? 'MAX!' : `${feverPct}%`;
+      this.feverFill.style.width = `${feverPct}%`;
+      this.feverPill.classList.toggle('is-fever-active', snapshot.isFever);
+      this.lastFeverGaugePct = feverPct;
     }
 
     // Craving chip
@@ -1956,6 +2351,24 @@ export class HudController {
       this.lastHasScreenMess = showScreenWipe;
     }
 
+    // Non-blocking Achievement Unlock Toast (.achievement-toast)
+    const recentAch = snapshot.recentAchievement ?? null;
+    const recentAchKey = recentAch ? `${snapshot.lang}|${recentAch.id}|${recentAch.coins}` : '';
+    if (recentAchKey !== this.lastRecentAchievementKey) {
+      if (recentAch) {
+        const retail = getRetailUiCopy(snapshot.lang);
+        const achMeta = getAchievementCatalog(snapshot.lang).find((a) => a.id === recentAch.id);
+        const achName = achMeta ? achMeta.name : recentAch.id;
+        this.achievementToast.textContent = `${retail.achievementToastPrefix} ${achName} (+🪙 ${recentAch.coins.toLocaleString()})`;
+        this.achievementToast.classList.remove('is-hidden');
+        this.retriggerAnim(this.achievementToast, 'toast-pop');
+      } else {
+        this.achievementToast.classList.add('is-hidden');
+        this.achievementToast.classList.remove('toast-pop');
+      }
+      this.lastRecentAchievementKey = recentAchKey;
+    }
+
     // Live TV Zookeeper Wipe
     const reaction = getZookeeperReaction(snapshot.mood, snapshot.bloodSweat);
     if (reaction !== this.lastZookeeperReaction || snapshot.mood !== this.lastMood) {
@@ -2006,14 +2419,31 @@ export class HudController {
       this.retriggerAnim(this.telopPlate, 'pop');
     }
 
-    // Unlocked moods & Encyclopedia refresh
+    // Unlocked moods & achievements + 2-Tab Collection Book refresh
     const unlockedKey = snapshot.unlockedMoods.slice().sort().join(',');
     const unlockedChanged = unlockedKey !== this.lastUnlockedKey;
     if (unlockedChanged) {
       this.lastUnlockedKey = unlockedKey;
     }
-    if (this.encyclopediaOpen && (langChanged || unlockedChanged)) {
-      this.renderEncyclopedia(snapshot.lang, snapshot.unlockedMoods);
+    const achList: AchievementId[] = snapshot.unlockedAchievements?.length
+      ? snapshot.unlockedAchievements
+      : [];
+    const achKey = achList.slice().sort().join(',');
+    const achChanged = achKey !== this.lastUnlockedAchievementsKey;
+    if (achChanged) {
+      this.lastUnlockedAchievementsKey = achKey;
+      this.lastUnlockedAchievementsList = achList.slice();
+    }
+    if (langChanged || unlockedChanged || achChanged) {
+      this.updateCollectionHeaderCount(snapshot.lang);
+    }
+    if (this.encyclopediaOpen) {
+      if (langChanged || unlockedChanged) {
+        this.renderEncyclopedia(snapshot.lang, snapshot.unlockedMoods);
+      }
+      if (langChanged || achChanged) {
+        this.renderAchievements(snapshot.lang, this.lastUnlockedAchievementsList);
+      }
     }
 
     // Result Modal Content

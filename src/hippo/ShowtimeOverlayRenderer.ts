@@ -22,6 +22,7 @@ const INK = '#181c28';
 const COMIC_FONT =
   '"Hiragino Maru Gothic ProN", "Hiragino Kaku Gothic ProN", "PingFang TC", "Noto Sans TC", "Noto Sans JP", system-ui, sans-serif';
 const DANMAKU_LANES = [20, 42, 64] as const;
+const PORTRAIT_DANMAKU_LANES = [110, 131, 152] as const;
 const MAX_DANMAKU = 14;
 
 interface DanmakuComment {
@@ -170,7 +171,7 @@ export class ShowtimeOverlayRenderer {
     if (state.isClimax || state.isFever) {
       this.drawStudioSpotlights(ctx, width, height, state);
     }
-    if (this.comments.length > 0) {
+    if (this.comments.length > 0 && state.danmakuEnabled !== false) {
       this.drawDanmakuComments(ctx, width, height, state);
     }
   }
@@ -423,6 +424,543 @@ export class ShowtimeOverlayRenderer {
     }
   }
 
+  renderClapperboardIntro(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    progress: number,
+    stageTag: string,
+    stageTitle: string,
+    goalText: string
+  ): void {
+    if (width <= 0 || height <= 0 || progress >= 1) return;
+
+    const p = clamp(progress, 0, 1);
+    const fadeOut = p > 0.78 ? 1 - (p - 0.78) / 0.22 : 1;
+    const easedFade = fadeOut * fadeOut * (3 - 2 * fadeOut);
+    if (easedFade <= 0.004) return;
+
+    const isPortrait = height > width * 1.02;
+    const boardW = isPortrait ? Math.min(420, width * 0.82) : Math.min(400, width * 0.48);
+    const boardH = Math.round(boardW * (isPortrait ? 0.62 : 0.56));
+    const barH = Math.round(boardH * 0.145);
+    const left = -boardW * 0.5;
+    const bodyTop = -boardH * 0.5 + barH;
+    const bodyH = boardH - barH;
+    const centerX = width * 0.5;
+    const centerY = height * (isPortrait ? 0.52 : 0.58);
+
+    // Hinged upper arm opens to -0.36 rad over 0..0.24, snaps shut to 0 rad at 0.28
+    let armAngle = 0;
+    if (p < 0.24) {
+      const u = p / 0.24;
+      armAngle = -0.36 * (0.55 + 0.45 * Math.sin(u * Math.PI * 0.5));
+    } else if (p < 0.28) {
+      const u = (p - 0.24) / 0.04;
+      armAngle = -0.36 * (1 - u * u);
+    }
+
+    // Pop-in, snap recoil bounce at 0.28, and smooth lift-out from 0.78..1.0
+    let scaleX = 1;
+    let scaleY = 1;
+    let offsetY = 0;
+    let tilt = 0;
+    if (p < 0.12) {
+      const u = p / 0.12;
+      const overshoot = 1 + Math.sin(u * Math.PI) * 0.045;
+      const s = (0.86 + 0.14 * (1 - (1 - u) * (1 - u))) * overshoot;
+      scaleX = s;
+      scaleY = s;
+      offsetY = (1 - u) * (1 - u) * 24;
+    } else if (p >= 0.28 && p < 0.48) {
+      const u = (p - 0.28) / 0.2;
+      const decay = Math.exp(-u * 5.2);
+      offsetY = Math.sin(u * Math.PI * 2.5) * decay * 9;
+      tilt = Math.sin(u * Math.PI * 2) * decay * 0.028;
+      const sq = Math.exp(-u * 8) * 0.036;
+      scaleX = 1 + sq;
+      scaleY = 1 - sq;
+    }
+    if (p > 0.78) {
+      const exitT = 1 - fadeOut;
+      const exitScale = 1 - exitT * 0.06;
+      scaleX *= exitScale;
+      scaleY *= exitScale;
+      offsetY -= exitT * 18;
+    }
+
+    ctx.save();
+
+    // Translucent dark studio backdrop fading out from 0.78..1.0
+    ctx.fillStyle = `rgba(11, 15, 28, ${0.62 * easedFade})`;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle warm studio spotlight pool behind the slate
+    const glowR = Math.max(boardW, boardH) * 0.92;
+    const bgGlow = ctx.createRadialGradient(centerX, centerY, boardW * 0.14, centerX, centerY, glowR);
+    bgGlow.addColorStop(0, `rgba(255, 224, 102, ${0.22 * easedFade})`);
+    bgGlow.addColorStop(0.55, `rgba(56, 217, 232, ${0.08 * easedFade})`);
+    bgGlow.addColorStop(1, 'rgba(11, 15, 28, 0)');
+    ctx.fillStyle = bgGlow;
+    ctx.fillRect(0, 0, width, height);
+
+    // Comic impact rays radiating behind the board right after clapper snap
+    if (p >= 0.28 && p < 0.54) {
+      const rayU = (p - 0.28) / 0.26;
+      const rayAlpha = (1 - rayU) * 0.45 * easedFade;
+      const rayCount = 16;
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.strokeStyle = `rgba(255, 224, 102, ${rayAlpha})`;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < rayCount; i++) {
+        const ang = (i / rayCount) * Math.PI * 2 + 0.12;
+        const inner = boardW * (0.44 + rayU * 0.14);
+        const outer = boardW * (0.72 + rayU * 0.34) + (i % 2 === 0 ? 22 : 0);
+        ctx.lineWidth = i % 2 === 0 ? 4.5 : 2.5;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * inner, Math.sin(ang) * inner);
+        ctx.lineTo(Math.cos(ang) * outer, Math.sin(ang) * outer);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Main comic film-slate transform
+    ctx.save();
+    ctx.globalAlpha = easedFade;
+    ctx.translate(centerX, centerY + offsetY);
+    ctx.rotate(tilt);
+    ctx.scale(scaleX, scaleY);
+
+    // Hard comic drop shadow under slate body & lower clapper bar
+    ctx.fillStyle = 'rgba(8, 10, 18, 0.72)';
+    roundedRectPath(ctx, left + 7, bodyTop - barH + 9, boardW, boardH, 14);
+    ctx.fill();
+
+    // Lower stationary striped clapper bar
+    this.drawStripedClapperBar(ctx, left, bodyTop - barH, boardW, barH, false, 6);
+
+    // Main slate body
+    const bodyGrad = ctx.createLinearGradient(0, bodyTop, 0, bodyTop + bodyH);
+    bodyGrad.addColorStop(0, '#252c42');
+    bodyGrad.addColorStop(0.55, '#191e2e');
+    bodyGrad.addColorStop(1, '#111521');
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.6;
+    roundedRectPath(ctx, left, bodyTop, boardW, bodyH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle glossy diagonal sheen clipped to slate body
+    ctx.save();
+    roundedRectPath(ctx, left + 2.5, bodyTop + 2.5, boardW - 5, bodyH - 5, 8);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.beginPath();
+    ctx.moveTo(left + boardW * 0.14, bodyTop);
+    ctx.lineTo(left + boardW * 0.42, bodyTop);
+    ctx.lineTo(left + boardW * 0.18, bodyTop + bodyH);
+    ctx.lineTo(left - boardW * 0.1, bodyTop + bodyH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Inner chalk border trim
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.lineWidth = 1.6;
+    roundedRectPath(ctx, left + 8, bodyTop + 8, boardW - 16, bodyH - 16, 6);
+    ctx.stroke();
+
+    // Top metadata header row: bold yellow stageTag badge + studio ON AIR indicator
+    const padX = 18;
+    const headerTop = bodyTop + 12;
+    const headerH = Math.round(bodyH * 0.22);
+    const headerMidY = headerTop + headerH * 0.5;
+    const tagText = stageTag.trim() || 'ST.1';
+
+    ctx.save();
+    const tagFontSize = isPortrait ? 18 : 17;
+    ctx.font = `900 ${tagFontSize}px ${COMIC_FONT}`;
+    const tagMeasured = ctx.measureText(tagText).width;
+    const tagW = Math.min(boardW * 0.48, Math.max(76, tagMeasured + 24));
+    const tagH = Math.max(28, headerH - 4);
+    const tagY = headerMidY - tagH * 0.5;
+
+    const tagGrad = ctx.createLinearGradient(0, tagY, 0, tagY + tagH);
+    tagGrad.addColorStop(0, '#fff366');
+    tagGrad.addColorStop(0.55, '#ffd60a');
+    tagGrad.addColorStop(1, '#f59f00');
+    ctx.fillStyle = tagGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    roundedRectPath(ctx, left + padX, tagY, tagW, tagH, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tagText, left + padX + tagW * 0.5, headerMidY + 0.5, tagW - 12);
+
+    // Subtle TV studio REC/ON AIR chalk stamp on the right
+    const rightX = left + boardW - padX;
+    ctx.font = `800 ${isPortrait ? 12 : 11}px ${COMIC_FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillText('ON AIR', rightX, headerMidY + 0.5);
+    const onAirW = ctx.measureText('ON AIR').width;
+    ctx.fillStyle = p >= 0.28 ? '#ff3b30' : '#ffd60a';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(rightX - onAirW - 10, headerMidY, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Chalk horizontal divider below header row
+    const divY = headerTop + headerH + 6;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(left + padX, divY);
+    ctx.lineTo(left + boardW - padX, divY);
+    ctx.stroke();
+
+    // Center wrapped white stageTitle
+    const goalBandH = Math.round(bodyH * 0.22);
+    const goalY = bodyTop + bodyH - 14 - goalBandH;
+    const titleAreaTop = divY + 8;
+    const titleAreaBottom = goalY - 10;
+    const titleAreaH = Math.max(40, titleAreaBottom - titleAreaTop);
+    const titleMaxW = boardW - padX * 2 - 8;
+    const cleanTitle = stageTitle.trim();
+
+    if (cleanTitle) {
+      ctx.save();
+      let titleFont = isPortrait ? 25 : 23;
+      let lines: string[] = [];
+      for (;;) {
+        ctx.font = `900 ${titleFont}px ${COMIC_FONT}`;
+        lines = this.wrapSlateText(ctx, cleanTitle, titleMaxW, 2);
+        const maxLineW = lines.reduce((acc, line) => Math.max(acc, ctx.measureText(line).width), 0);
+        if (titleFont <= 16 || (maxLineW <= titleMaxW && lines.length <= 2)) break;
+        titleFont -= 1;
+      }
+      const lineStep = titleFont * 1.24;
+      const startY = titleAreaTop + titleAreaH * 0.5 - ((lines.length - 1) * lineStep) * 0.5;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.miterLimit = 2;
+      lines.forEach((line, idx) => {
+        const ly = startY + idx * lineStep;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 4.6;
+        ctx.strokeText(line, 0, ly, titleMaxW);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(line, 0, ly, titleMaxW);
+      });
+      ctx.restore();
+    }
+
+    // Bottom cyan/gold goalText banner inside slate body
+    const cleanGoal = goalText.trim();
+    if (cleanGoal) {
+      ctx.save();
+      const gx = left + padX;
+      const gw = boardW - padX * 2;
+      const gMidY = goalY + goalBandH * 0.5;
+
+      const borderGrad = ctx.createLinearGradient(gx, goalY, gx + gw, goalY);
+      borderGrad.addColorStop(0, '#38d9e8');
+      borderGrad.addColorStop(0.5, '#72efdd');
+      borderGrad.addColorStop(1, '#ffd60a');
+
+      ctx.fillStyle = 'rgba(12, 18, 34, 0.85)';
+      ctx.strokeStyle = borderGrad;
+      ctx.lineWidth = 2.2;
+      roundedRectPath(ctx, gx, goalY, gw, goalBandH, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      let goalFont = isPortrait ? 16 : 15;
+      const goalMaxW = gw - 20;
+      ctx.font = `900 ${goalFont}px ${COMIC_FONT}`;
+      while (goalFont > 11 && ctx.measureText(cleanGoal).width > goalMaxW) {
+        goalFont -= 1;
+        ctx.font = `900 ${goalFont}px ${COMIC_FONT}`;
+      }
+
+      const textGrad = ctx.createLinearGradient(gx + 10, goalY, gx + gw - 10, goalY);
+      textGrad.addColorStop(0, '#72efdd');
+      textGrad.addColorStop(0.55, '#ffffff');
+      textGrad.addColorStop(1, '#ffd60a');
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.strokeText(cleanGoal, 0, gMidY + 0.5, goalMaxW);
+      ctx.fillStyle = textGrad;
+      ctx.fillText(cleanGoal, 0, gMidY + 0.5, goalMaxW);
+      ctx.restore();
+    }
+
+    // Hinged upper rotating clapper arm pivoting from left hinge bolt
+    ctx.save();
+    ctx.translate(left, bodyTop - barH);
+    ctx.rotate(armAngle);
+    this.drawStripedClapperBar(ctx, 0, -barH, boardW, barH, true, 7);
+    ctx.restore();
+
+    // Brushed metallic hinge plate + 3 rivets at left corner
+    ctx.save();
+    const plateW = Math.round(barH * 1.18);
+    const plateH = Math.round(barH * 1.32);
+    ctx.fillStyle = '#3b4259';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(left - 2, bodyTop + plateH * 0.36);
+    ctx.lineTo(left - 2, bodyTop - barH - 4);
+    ctx.lineTo(left + plateW * 0.72, bodyTop - barH - 4);
+    ctx.lineTo(left + plateW, bodyTop + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    const rivets: Array<[number, number]> = [
+      [left + 10, bodyTop - barH + 8],
+      [left + 10, bodyTop - 6],
+      [left + plateW * 0.56, bodyTop - 8],
+    ];
+    for (const [rx, ry] of rivets) {
+      ctx.fillStyle = '#e5ebf5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Golden starburst + "ACTION!!" comic stamp right when clapper snaps shut (progress >= 0.28)
+    if (p >= 0.28) {
+      const snapU = clamp((p - 0.28) / 0.32, 0, 1);
+      const impactX = left + boardW * 0.84;
+      const impactY = bodyTop - barH;
+
+      if (snapU < 1) {
+        // Expanding crisp gold impact ring
+        const ringAlpha = (1 - snapU) * 0.85;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 240, 102, ${ringAlpha})`;
+        ctx.lineWidth = 4.5 * (1 - snapU * 0.55);
+        ctx.beginPath();
+        ctx.arc(impactX, impactY, 16 + snapU * 58, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Spiky golden comic starburst
+        const starAlpha = 1 - snapU * snapU;
+        const starScale = 0.65 + (1 - (1 - snapU) * (1 - snapU)) * 0.65;
+        this.drawComicStarburst(ctx, impactX, impactY, 54 * starScale, 24 * starScale, 12, starAlpha);
+      }
+
+      // Comic "ACTION!!" stamp badge popping across the right clapper seam
+      const popU = clamp((p - 0.28) / 0.1, 0, 1);
+      const stampScale = popU < 1 ? 0.45 + 0.68 * Math.sin(popU * Math.PI * 0.72) : 1.0;
+      ctx.save();
+      ctx.translate(left + boardW * 0.72, bodyTop - barH * 0.45);
+      ctx.rotate(-0.11);
+      ctx.scale(stampScale, stampScale);
+
+      const stampText = 'ACTION!!';
+      ctx.font = `900 ${isPortrait ? 24 : 22}px ${COMIC_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const sw = ctx.measureText(stampText).width + 24;
+      const sh = isPortrait ? 34 : 32;
+
+      // Hard ink offset shadow + gold-rimmed red stamp backing
+      ctx.fillStyle = INK;
+      roundedRectPath(ctx, -sw * 0.5 + 3, -sh * 0.5 + 4, sw, sh, 8);
+      ctx.fill();
+
+      const stampGrad = ctx.createLinearGradient(0, -sh * 0.5, 0, sh * 0.5);
+      stampGrad.addColorStop(0, '#ff6b35');
+      stampGrad.addColorStop(0.55, '#ff3b30');
+      stampGrad.addColorStop(1, '#c91c3a');
+      ctx.fillStyle = stampGrad;
+      ctx.strokeStyle = '#fff366';
+      ctx.lineWidth = 3.2;
+      roundedRectPath(ctx, -sw * 0.5, -sh * 0.5, sw, sh, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      roundedRectPath(ctx, -sw * 0.5 - 1.5, -sh * 0.5 - 1.5, sw + 3, sh + 3, 9.5);
+      ctx.stroke();
+
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4;
+      ctx.strokeText(stampText, 0, 1);
+      ctx.fillStyle = '#fff366';
+      ctx.fillText(stampText, 0, 1);
+      ctx.restore();
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private drawStripedClapperBar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    isTopArm: boolean,
+    stripeCount: number
+  ): void {
+    ctx.save();
+    roundedRectPath(ctx, x, y, w, h, 5);
+    ctx.fillStyle = '#181c28';
+    ctx.fill();
+
+    ctx.save();
+    roundedRectPath(ctx, x, y, w, h, 5);
+    ctx.clip();
+
+    const step = w / stripeCount;
+    const skew = h * 0.62 * (isTopArm ? 1 : -1);
+    ctx.fillStyle = '#f8f9fc';
+    for (let i = -1; i <= stripeCount; i++) {
+      const sx = x + i * step + step * 0.28;
+      const sw = step * 0.46;
+      ctx.beginPath();
+      ctx.moveTo(sx, y);
+      ctx.lineTo(sx + sw, y);
+      ctx.lineTo(sx + sw + skew, y + h);
+      ctx.lineTo(sx + skew, y + h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Subtle edge gleam along upper arm
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.fillRect(x, y, w, h * 0.22);
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    roundedRectPath(ctx, x, y, w, h, 5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawComicStarburst(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    outerR: number,
+    innerR: number,
+    points: number,
+    alpha: number
+  ): void {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.translate(x, y);
+    ctx.rotate(0.18);
+
+    const buildPath = (scale: number): void => {
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const r = (i % 2 === 0 ? outerR : innerR) * scale;
+        const ang = (i * Math.PI) / points;
+        const px = Math.cos(ang) * r;
+        const py = Math.sin(ang) * r;
+        if (i === 0) {
+          ctx.moveTo(px, py);
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      ctx.closePath();
+    };
+
+    const starGrad = ctx.createRadialGradient(0, 0, innerR * 0.2, 0, 0, outerR);
+    starGrad.addColorStop(0, '#ffffff');
+    starGrad.addColorStop(0.45, '#fff366');
+    starGrad.addColorStop(1, '#ff9f1c');
+
+    buildPath(1);
+    ctx.fillStyle = starGrad;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.fill();
+    ctx.stroke();
+
+    buildPath(0.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private wrapSlateText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+    maxLines: number
+  ): string[] {
+    if (ctx.measureText(text).width <= maxWidth) {
+      return [text];
+    }
+
+    const useWords = text.includes(' ');
+    const tokens = useWords ? text.split(/\s+/).filter(Boolean) : Array.from(text);
+    const joiner = useWords ? ' ' : '';
+    const lines: string[] = [];
+    let current = '';
+
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      const candidate = current ? `${current}${joiner}${token}` : token;
+      if (ctx.measureText(candidate).width <= maxWidth || !current) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = token;
+        if (lines.length === maxLines - 1) {
+          const rest = tokens.slice(i).join(joiner);
+          let truncated = rest;
+          if (ctx.measureText(truncated).width > maxWidth) {
+            while (truncated.length > 1 && ctx.measureText(`${truncated}…`).width > maxWidth) {
+              truncated = truncated.slice(0, -1);
+            }
+            truncated = `${truncated}…`;
+          }
+          lines.push(truncated);
+          return lines;
+        }
+      }
+    }
+
+    if (current) {
+      lines.push(current);
+    }
+    return lines.slice(0, maxLines);
+  }
+
   private pickLeastCrowdedLane(spawnX: number): 0 | 1 | 2 {
     const counts = [0, 0, 0];
     const rightmost = [-Infinity, -Infinity, -Infinity];
@@ -553,6 +1091,7 @@ export class ShowtimeOverlayRenderer {
     state: HippoRenderState
   ): void {
     const isPortrait = Boolean(state.isPortrait || height > width * 1.02);
+    const lanes = isPortrait ? PORTRAIT_DANMAKU_LANES : DANMAKU_LANES;
     const fontSize = isPortrait ? 15 : 17;
 
     ctx.save();
@@ -563,7 +1102,7 @@ export class ShowtimeOverlayRenderer {
     ctx.miterLimit = 2;
 
     for (const c of this.comments) {
-      const y = DANMAKU_LANES[c.lane];
+      const y = lanes[c.lane];
       const textW = ctx.measureText(c.text).width;
       c.measuredWidth = textW + (c.highlight ? 20 : 6);
 

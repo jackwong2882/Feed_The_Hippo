@@ -75,7 +75,9 @@ export type SfxKey =
   | 'sneeze'
   | 'audience_laugh'
   | 'audience_gasp'
-  | 'squeak_wipe';
+  | 'squeak_wipe'
+  | 'clapperboard'
+  | 'achievement';
 
 export interface ItemDefinition {
   id: ItemId;
@@ -143,6 +145,30 @@ export interface HippoRenderState {
   windDir?: number;
   equippedCostume?: CostumeId;
   isClimax?: boolean;
+  danmakuEnabled?: boolean;
+}
+
+export type StageRank = 'S' | 'A' | 'B' | 'C';
+
+export type AchievementId =
+  | 'first_tiny_seed'
+  | 'diet_miracle'
+  | 'tanaka_bald'
+  | 'influencer_99k'
+  | 'hamster_gulp_4'
+  | 'harisen_savior'
+  | 'sneeze_typhoon'
+  | 'squeaky_cleaner'
+  | 'umbrella_master'
+  | 'director_pet'
+  | 'fashion_hippo'
+  | 's_rank_legend';
+
+export interface GameSettings {
+  bgmEnabled: boolean;
+  sfxEnabled: boolean;
+  voiceEnabled: boolean;
+  danmakuEnabled: boolean;
 }
 
 export type CostumeId =
@@ -281,4 +307,9 @@ export interface HudSnapshot {
   isClimax?: boolean;
   peakRatingPct?: number;
   mvpGag?: MvpGagId;
+  feverGauge?: number;
+  stageBestRanks?: Partial<Record<number, StageRank>>;
+  unlockedAchievements?: AchievementId[];
+  recentAchievement?: { id: AchievementId; coins: number } | null;
+  settings?: GameSettings;
 }

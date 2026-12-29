@@ -349,6 +349,52 @@ button,
   background: linear-gradient(90deg, #ff7b00 0%, var(--vermilion) 55%, var(--blood) 100%);
 }
 
+.hud-fever-pill {
+  width: 108px;
+  background: #fff7db;
+  border-color: var(--ink);
+}
+
+.hud-fever-track {
+  background: #efe2b8;
+}
+
+.hud-fever-fill {
+  background: linear-gradient(90deg, #ffbe0b 0%, #fb5607 52%, #ff006e 100%);
+}
+
+.hud-fever-pill.is-fever-active {
+  border-color: var(--vermilion);
+  animation: feverGaugePulse 0.6s linear infinite;
+}
+
+.hud-fever-pill.is-fever-active .hud-fever-fill {
+  background: linear-gradient(90deg, #ff4136, #ffd60a, #2ecc71, #00a8e8, #ff4136);
+  background-size: 200% 100%;
+  animation: feverRainbowSlide 0.75s linear infinite;
+}
+
+@keyframes feverGaugePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px #ff4136, 2px 2px 0 var(--ink);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 2px #ffd60a, 0 0 10px rgba(255, 214, 10, 0.85), 2px 2px 0 var(--ink);
+    transform: scale(1.03);
+  }
+}
+
+@keyframes feverRainbowSlide {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
 .craving-chip {
   background: #fff3b0;
   border: var(--border-thin);
@@ -1156,12 +1202,13 @@ button,
     rgba(255, 246, 224, 0.14) 56%,
     rgba(255, 246, 224, 0.82) 100%
   );
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 .title-header-group {
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1238,6 +1285,7 @@ button,
 }
 
 .title-actions-dock {
+  pointer-events: auto;
   width: 100%;
   max-width: 720px;
   display: flex;
@@ -1287,6 +1335,8 @@ button,
 }
 
 .stage-num-btn {
+  position: relative;
+  overflow: visible;
   appearance: none;
   width: 28px;
   height: 26px;
@@ -1305,6 +1355,46 @@ button,
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
+}
+
+.stage-rank-badge {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 2px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 1px 1px 0 var(--ink);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.stage-rank-badge.rank-S {
+  background: var(--yuzu);
+  color: var(--ink);
+}
+
+.stage-rank-badge.rank-A {
+  background: var(--vermilion);
+  color: #fff;
+}
+
+.stage-rank-badge.rank-B {
+  background: var(--cyan);
+  color: #fff;
+}
+
+.stage-rank-badge.rank-C {
+  background: var(--cream-card);
+  color: var(--ink);
 }
 
 .stage-num-btn.is-sp {
@@ -1636,14 +1726,118 @@ button,
   font-weight: 900;
 }
 
-.encyclopedia-grid {
+.collection-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--cream-deep);
+  border-bottom: 2.5px solid var(--ink);
+  flex-shrink: 0;
+}
+
+.collection-tab-btn {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-width: 2.5px;
+  border-radius: 999px;
+  background: var(--cream-card);
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.collection-tab-btn.is-active {
+  background: var(--vermilion);
+  color: #fff;
+}
+
+.encyclopedia-grid,
+.achievements-grid {
   padding: 12px;
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
   gap: 9px;
+  -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior: contain;
+}
+
+.achievement-card {
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  background: #fff;
+  padding: 9px 10px;
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.achievement-card.is-locked {
+  background: #ebe4d6;
+  color: #3f3b34;
+  border-style: dashed;
+  border-color: #635d52;
+  box-shadow: none;
+}
+
+.achievement-card.is-unlocked {
+  background: linear-gradient(145deg, #fffdf0 0%, #edfff3 100%);
+  border-color: var(--matcha-dark);
+  box-shadow: 3px 3px 0 var(--yuzu-dark);
+}
+
+.achievement-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.achievement-card-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.achievement-reward-badge {
+  background: #e4dccb;
+  color: #262b38;
+  border: 1.5px solid #4e5362;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.achievement-reward-badge.is-unlocked {
+  background: var(--matcha);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.achievement-card-name {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.achievement-card-desc {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #363a47;
 }
 
 .mood-card {
@@ -1712,6 +1906,140 @@ button,
 .mood-card.is-locked .mood-card-desc {
   font-style: italic;
   color: #6b6559;
+}
+
+/* =========================================================
+   PAUSE & GRANULAR SETTINGS MODAL (#pause-modal)
+   ========================================================= */
+.pause-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(24, 28, 40, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top, 12px)) 12px max(12px, env(safe-area-inset-bottom, 12px));
+  z-index: 64;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pause-modal {
+  width: min(100%, 400px);
+  max-height: 100%;
+  overflow-y: auto;
+  background: var(--cream-card);
+  border: 4px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 8px 8px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  animation: comicPop 0.22s ease-out;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.pause-header {
+  padding: 12px 16px;
+  background: var(--yuzu);
+  border-bottom: var(--border);
+  text-align: center;
+}
+
+.pause-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.pause-settings-grid {
+  padding: 14px 14px 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.setting-toggle-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-width: 2.5px;
+  border-radius: 12px;
+  justify-content: space-between;
+  font-size: 12px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.setting-toggle-btn.is-on {
+  background: #edfff3;
+  border-color: var(--matcha-dark);
+  color: var(--ink);
+}
+
+.setting-toggle-btn.is-off {
+  background: #e4dccb;
+  border-color: #4e5362;
+  color: #262b38;
+  box-shadow: none;
+}
+
+.setting-toggle-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.setting-toggle-icon {
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.setting-toggle-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.setting-toggle-pill {
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.setting-toggle-btn.is-on .setting-toggle-pill {
+  background: var(--matcha);
+  color: var(--ink);
+}
+
+.setting-toggle-btn.is-off .setting-toggle-pill {
+  background: #4e5362;
+  color: #fff;
+  border-color: #262b38;
+}
+
+.pause-actions-stack {
+  padding: 8px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pause-action-btn {
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
 }
 
 /* =========================================================
@@ -1891,10 +2219,12 @@ button,
 }
 
 .wardrobe-action-btn.is-locked-btn,
+.wardrobe-action-btn.is-locked-cant-afford,
 .wardrobe-action-btn:disabled {
-  background: #d8d3c8;
-  color: #5f5b52;
-  border-color: #7c776d;
+  background: #e4dccb;
+  color: #262b38;
+  border-color: #4e5362;
+  opacity: 1;
   box-shadow: none;
   cursor: not-allowed;
   transform: none;
@@ -1904,6 +2234,47 @@ button,
 .wardrobe-action-btn:disabled:active {
   transform: none;
   box-shadow: none;
+}
+
+/* =========================================================
+   NON-BLOCKING ACHIEVEMENT UNLOCK TOAST (.achievement-toast)
+   ========================================================= */
+.achievement-toast {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(440px, calc(100% - 24px));
+  padding: 7px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fff3b0 0%, #ffd60a 52%, #b7f7c9 100%);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.2;
+  text-align: center;
+  box-shadow: 4px 4px 0 var(--ink);
+  pointer-events: none;
+  z-index: 22;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.achievement-toast.toast-pop {
+  animation: toastPop 0.32s cubic-bezier(0.22, 1.4, 0.38, 1);
+}
+
+@keyframes toastPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
 }
 
 /* =========================================================
@@ -2347,6 +2718,7 @@ button,
 .title-overlay,
 .result-backdrop,
 .encyclopedia-backdrop,
+.pause-backdrop,
 .wardrobe-backdrop {
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
@@ -2358,15 +2730,20 @@ button,
 .lang-btn,
 .stage-num-btn,
 .sandbox-item-btn,
-.wardrobe-action-btn {
+.wardrobe-action-btn,
+.setting-toggle-btn,
+.collection-tab-btn,
+.pause-action-btn {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
 }
 
 .encyclopedia-grid,
+.achievements-grid,
 .wardrobe-grid,
 .sandbox-drawer,
+#pause-modal .pause-modal,
 #wardrobe-modal .wardrobe-grid,
 #how-to-play-modal .guide-grid {
   touch-action: pan-y;
@@ -2577,17 +2954,18 @@ button,
   }
 
   .hud-meter,
-  .hud-meter-blood {
+  .hud-meter-blood,
+  .hud-fever-pill {
     flex: 1;
     width: auto;
     min-width: 0;
-    padding: 2px 5px 3px;
+    padding: 2px 4px 3px;
     box-shadow: 1.5px 1.5px 0 var(--ink);
   }
 
   .hud-meter-head {
     font-size: 9.5px;
-    gap: 3px;
+    gap: 2px;
   }
 
   .hud-meter-track {
@@ -2596,9 +2974,9 @@ button,
 
   .craving-chip {
     flex: 0 1 auto;
-    max-width: 44%;
-    padding: 4px 7px;
-    font-size: 10px;
+    max-width: 39%;
+    padding: 4px 6px;
+    font-size: 9.5px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2930,6 +3308,23 @@ button,
     font-size: 10px;
   }
 
+  .stage-rank-badge {
+    top: -6px;
+    right: -4px;
+    min-width: 13px;
+    height: 13px;
+    font-size: 8.5px;
+  }
+
+  .achievement-toast {
+    top: auto;
+    bottom: 26%;
+    max-width: calc(100% - 16px);
+    padding: 5px 11px;
+    font-size: 11.5px;
+    white-space: normal;
+  }
+
   .title-secondary-row {
     gap: 6px;
   }
@@ -2987,10 +3382,21 @@ button,
 
   .result-backdrop,
   .encyclopedia-backdrop,
+  .pause-backdrop,
   .wardrobe-backdrop {
     position: fixed;
     inset: 0;
     padding: max(12px, env(safe-area-inset-top, 12px)) 12px max(12px, env(safe-area-inset-bottom, 12px));
+  }
+
+  .pause-settings-grid {
+    padding: 10px 10px 6px;
+    gap: 6px;
+  }
+
+  .setting-toggle-btn {
+    padding: 6px 8px;
+    font-size: 11.5px;
   }
 
   .modal-card {
@@ -3012,7 +3418,18 @@ button,
     font-size: 12.5px;
   }
 
-  .encyclopedia-grid {
+  .collection-tabs {
+    padding: 6px 9px;
+    gap: 6px;
+  }
+
+  .collection-tab-btn {
+    font-size: 11px;
+    padding: 5px 7px;
+  }
+
+  .encyclopedia-grid,
+  .achievements-grid {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 
@@ -3053,6 +3470,12 @@ button,
 
 @media (max-width: 480px) {
   .show-brand-text {
+    display: none;
+  }
+}
+
+@media (max-width: 430px) {
+  .hud-meter-label-text {
     display: none;
   }
 }

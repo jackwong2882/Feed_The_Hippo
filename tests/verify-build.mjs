@@ -68,6 +68,9 @@ const SFX_KEYS = [
   'audience_laugh',
   'audience_gasp',
   'squeak_wipe',
+  // v6.0 Commercial Retail Edition SFX
+  'clapperboard',
+  'achievement',
 ];
 
 const CHAOS_PROP_IDS = [
@@ -135,6 +138,18 @@ const REQUIRED_DOM_IDS = [
   'btn-wardrobe',
   'wardrobe-modal',
   'btn-close-wardrobe',
+  // Wave-8 v6.0 Pause/Settings & 2-Tab Collection Book IDs
+  'btn-pause',
+  'pause-modal',
+  'btn-resume',
+  'btn-pause-restart',
+  'btn-pause-quit',
+  'btn-toggle-bgm',
+  'btn-toggle-sfx',
+  'btn-toggle-voice',
+  'btn-toggle-danmaku',
+  'btn-tab-faces',
+  'btn-tab-achievements',
 ];
 
 const NEW_UI_TEXT_KEYS = [
@@ -210,8 +225,8 @@ await check('2. All 13 HippoMood values exist in HippoRenderer.ts, locales.ts, a
   return `${HIPPO_MOODS.length} moods verified across ${files.length} files`;
 });
 
-// 3. All 12 ItemId values, all 24 SfxKey values, SoundEngine gag APIs, and 'water_splash' in GagEffects.ts
-await check('3. All 12 ItemId values, 24 SfxKey values, SoundEngine gag APIs & water_splash FX verified', () => {
+// 3. All 12 ItemId values, all 26 SfxKey values, SoundEngine gag APIs, and 'water_splash' in GagEffects.ts
+await check('3. All 12 ItemId values, 26 SfxKey values, SoundEngine gag APIs & water_splash FX verified', () => {
   const types = read('src/types.ts');
   const catalog = read('src/items/ItemCatalog.ts');
   const locales = read('src/i18n/locales.ts');
@@ -336,6 +351,7 @@ await check('4. All required DOM IDs exist with zero duplicates and zero externa
   const externalCssUrls = css.match(/url\(\s*['"]?https?:\/\/[^)'"]+['"]?\s*\)/gi) || [];
   assert.equal(externalCssUrls.length, 0, `styles.css contains external URL(s): ${externalCssUrls.join(', ')}`);
 
+  assert.equal(idOccurrences.size, 36, `Expected exactly 36 unique DOM IDs, found ${idOccurrences.size}`);
   return `${REQUIRED_DOM_IDS.length} required IDs (${idOccurrences.size} unique total, 0 duplicates), 4 guide SVGs, 0 external CDN links`;
 });
 
@@ -1010,6 +1026,14 @@ await check('10. Runtime bundle simulation: portrait 540w, anti-zoom guards, gui
   assert.equal(storage.get('kaba_taro_guide_seen_v2'), '1', 'Closing guide must persist kaba_taro_guide_seen_v2=1');
   assert.ok(!appEl.classList.contains('is-title'), 'Closing guide must start pending Variety Show run');
 
+  // Advance past the 1.2s v6.0 Clapperboard intro before testing tray tap-vs-drag
+  let simTs = 1000;
+  for (let i = 0; i < 42; i++) {
+    simTs += 32;
+    flushFrame(simTs);
+    assert.equal(saveDepth, 0, `Clapperboard intro frame ${i} leaked ctx.save() depth=${saveDepth}`);
+  }
+
   // Tap without dragging on center tray (x=270, y=logicalH-86) -> must show tapNeedDragHint!
   const clientX = canvasRect.left + (270 / portraitLogicalW) * canvasRect.width;
   const clientY = canvasRect.top + ((portraitLogicalH - 86) / portraitLogicalH) * canvasRect.height;
@@ -1018,7 +1042,8 @@ await check('10. Runtime bundle simulation: portrait 540w, anti-zoom guards, gui
     fn({ type: 'pointerup', clientX: clientX + 2, clientY: clientY - 3, pointerId: 1 });
   }
   fillTexts.length = 0;
-  flushFrame(1032);
+  simTs += 32;
+  flushFrame(simTs);
   assert.ok(
     fillTexts.some((t) => t.includes('按住向上滑動')),
     'Tapping tray without dragging must render tapNeedDragHint on canvas'
@@ -1031,18 +1056,21 @@ await check('10. Runtime bundle simulation: portrait 540w, anti-zoom guards, gui
     fn({ type: 'pointermove', clientX, clientY: clientY - 190, pointerId: 2 });
   }
   fillTexts.length = 0;
-  flushFrame(1064);
+  simTs += 32;
+  flushFrame(simTs);
   assert.ok(fillTexts.includes('🎯'), 'Dragging upward from tray must render bullseye reticle 🎯');
   for (const fn of winListeners.get('pointerup') || []) {
     fn({ type: 'pointerup', clientX, clientY: clientY - 190, pointerId: 2 });
   }
   for (let k = 1; k <= 20; k++) {
-    flushFrame(1064 + k * 32);
+    simTs += 32;
+    flushFrame(simTs);
     assert.equal(saveDepth, 0, `Gameplay flight frame ${k} leaked ctx.save() depth=${saveDepth}`);
   }
 
-  // Enter Sandbox mode so #btn-capture-meme is mounted and verify all 22 live DOM IDs have zero duplicates
+  // Enter Sandbox mode so #btn-capture-meme is mounted and verify all live DOM IDs have zero duplicates
   globalThis.document.getElementById('btn-menu').click();
+  globalThis.document.getElementById('btn-pause-quit').click();
   globalThis.document.getElementById('btn-start-sandbox').click();
   const mountedWithId = findAll(bodyEl, (el) => Boolean(el.id));
   const liveCounts = new Map();
@@ -1058,7 +1086,8 @@ await check('10. Runtime bundle simulation: portrait 540w, anti-zoom guards, gui
   viewH = 800;
   canvasRect = { left: 100, top: 80, width: 960, height: 600 };
   for (const fn of winListeners.get('resize') || []) fn({ type: 'resize' });
-  flushFrame(2000);
+  simTs += 32;
+  flushFrame(simTs);
   assert.equal(canvasEl.width / 2, 960, `Expected landscape logicalW=960, got ${canvasEl.width / 2}`);
   assert.equal(canvasEl.height / 2, 600, `Expected landscape logicalH=600, got ${canvasEl.height / 2}`);
   assert.equal(saveDepth, 0, `Desktop landscape frame leaked ctx.save() depth=${saveDepth}`);
@@ -1544,6 +1573,13 @@ await check('12. Director Kanpe Missions & Mobile Stack: 8 missions, trilingual 
       fillTexts.includes('6.0K'),
       `Expected BystanderRenderer live badge '6.0K' during 'playing', got sample: ${fillTexts.slice(0, 12).join(', ')}`
     );
+
+    // Advance past the 1.2s v6.0 Clapperboard intro before throwing onto Tanaka
+    for (let i = 0; i < 40; i++) {
+      virtualNow += 32;
+      flushFrame(virtualNow);
+      assert.equal(saveDepth, 0, `v4 Clapperboard intro frame ${i} leaked ctx.save() depth=${saveDepth}`);
+    }
 
     // Toss center watermelon (slot 1, x=270) leftward onto Tanaka's hitbox (x=56) to verify bonk + speech bubble!
     const startClientX = canvasRect.left + (270 / portraitLogicalW) * canvasRect.width;
@@ -2108,7 +2144,8 @@ await check('14. Coins, Harisen smash, Golden Climax, Wardrobe UI & v5.0 runtime
 
     const spBtn = findAll(uiRootEl, (el) => hasClass(el, 'stage-num-btn') && hasClass(el, 'is-sp'))[0];
     assert.ok(spBtn, 'Runtime DOM missing Stage 4 SP button (.stage-num-btn.is-sp)');
-    assert.equal(spBtn.textContent, 'SP', `Expected SP button text 'SP', got '${spBtn.textContent}'`);
+    const spLabel = findAll(spBtn, (el) => hasClass(el, 'stage-num-label'))[0];
+    assert.equal(spLabel?.textContent ?? spBtn.textContent, 'SP', `Expected SP button label 'SP', got '${spLabel?.textContent ?? spBtn.textContent}'`);
     spBtn.click();
 
     // 2. Climax banner sits inside .stage-top-left-stack and starts hidden
@@ -2134,13 +2171,19 @@ await check('14. Coins, Harisen smash, Golden Climax, Wardrobe UI & v5.0 runtime
     schoolCapAction.click();
 
     const saved = JSON.parse(storage.get('kaba_taro_save_v1'));
-    assert.equal(saved.coins, 250, `Buying school_cap (250) from 500 should persist 250 coins, got ${saved.coins}`);
+    assert.equal(saved.coins, 450, `Buying school_cap (250) from 500 + fashion_hippo (+200) should persist 450 coins, got ${saved.coins}`);
     assert.equal(saved.equippedCostume, 'school_cap', `Expected equippedCostume='school_cap', got '${saved.equippedCostume}'`);
     assert.ok(saved.unlockedCostumes.includes('school_cap'), 'unlockedCostumes must include school_cap');
     assert.ok(
-      coinsBadges.some((el) => el.textContent.includes('250')),
-      'Coin wallet badge must update to 250 after purchasing school_cap'
+      Array.isArray(saved.unlockedAchievements) && saved.unlockedAchievements.includes('fashion_hippo'),
+      'Unlocking paid costume school_cap must unlock fashion_hippo achievement'
     );
+    assert.ok(
+      coinsBadges.some((el) => el.textContent.includes('450')),
+      'Coin wallet badge must update to 450 after purchasing school_cap + fashion_hippo bonus'
+    );
+    const achToast = findAll(uiRootEl, (el) => hasClass(el, 'achievement-toast'))[0];
+    assert.ok(achToast && !hasClass(achToast, 'is-hidden'), 'Unlocking fashion_hippo must display .achievement-toast');
 
     closeWardrobeBtn.click();
     assert.ok(hasClass(wardrobeModal, 'is-hidden'), 'Clicking #btn-close-wardrobe must hide #wardrobe-modal');
@@ -2159,7 +2202,7 @@ await check('14. Coins, Harisen smash, Golden Climax, Wardrobe UI & v5.0 runtime
     ];
     let costumeTextSeen = false;
     let danmakuSeen = false;
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < 70; k++) {
       fillTexts.length = 0;
       virtualNow += 50;
       flushFrame(virtualNow);
@@ -2211,7 +2254,621 @@ await check('14. Coins, Harisen smash, Golden Climax, Wardrobe UI & v5.0 runtime
       assert.equal(count, 1, `Duplicate live DOM ID #${id} mounted ${count} times`);
     }
 
-    return `coins 500→250, school_cap equipped & rendered, Wardrobe open/close, Stage 4 SP, Danmaku & Golden Climax banner verified (saveDepth=0)`;
+    return `coins 500→450 (+200 fashion_hippo), school_cap equipped & rendered, Wardrobe open/close, Stage 4 SP, Danmaku & Golden Climax banner verified (saveDepth=0)`;
+  } finally {
+    if (origPerformanceNow) {
+      globalThis.performance = { now: origPerformanceNow };
+    }
+  }
+});
+
+const ACHIEVEMENT_IDS = [
+  'first_tiny_seed',
+  'diet_miracle',
+  'tanaka_bald',
+  'influencer_99k',
+  'hamster_gulp_4',
+  'harisen_savior',
+  'sneeze_typhoon',
+  'squeaky_cleaner',
+  'umbrella_master',
+  'director_pet',
+  'fashion_hippo',
+  's_rank_legend',
+];
+
+// 15. Pause/Settings, Granular Audio, PWA Metadata, Clapperboard Intro, Mobile Danmaku & Contrast
+await check('15. Pause/Settings, granular audio, PWA metadata, clapperboard intro, mobile Danmaku & contrast', () => {
+  const sound = read('src/audio/SoundEngine.ts');
+  const showtime = read('src/hippo/ShowtimeOverlayRenderer.ts');
+  const html = read('index.html');
+  const distHtml = read('dist/index.html');
+  const css = read('src/ui/styles.css');
+  const engine = read('src/engine/GameEngine.ts');
+  const hippo = read('src/hippo/HippoRenderer.ts');
+  const missing = [];
+
+  // A. SoundEngine granular channels, climax tempo & 2 new SFX
+  for (const fnName of [
+    'setBgmEnabled',
+    'isBgmEnabled',
+    'setSfxEnabled',
+    'isSfxEnabled',
+    'setVoiceEnabled',
+    'isVoiceEnabled',
+    'setClimaxTempo',
+  ]) {
+    if (!new RegExp(`public\\s+${fnName}\\s*\\(`).test(sound)) {
+      missing.push(`SoundEngine.ts missing public ${fnName}()`);
+    }
+  }
+  if (!/1\.18/.test(sound)) {
+    missing.push('SoundEngine.ts missing 1.18x climax tempo speedup');
+  }
+  for (const sfxFn of ['sfxClapperboard', 'sfxAchievement']) {
+    if (!sound.includes(sfxFn)) missing.push(`SoundEngine.ts missing ${sfxFn}()`);
+  }
+
+  // B. ShowtimeOverlayRenderer portrait safe lanes, danmakuEnabled guard, renderClapperboardIntro & balanced saves
+  if (!/PORTRAIT_DANMAKU_LANES\s*=\s*\[\s*110\s*,\s*131\s*,\s*152\s*\]/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing portrait Danmaku safe lanes [110, 131, 152]');
+  }
+  if (!/state\.danmakuEnabled\s*!==\s*false/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing state.danmakuEnabled !== false guard');
+  }
+  if (!/\brenderClapperboardIntro\s*\(/.test(showtime)) {
+    missing.push('ShowtimeOverlayRenderer.ts missing renderClapperboardIntro()');
+  }
+  const stSaves = (showtime.match(/\bctx\.save\s*\(/g) || []).length;
+  const stRestores = (showtime.match(/\bctx\.restore\s*\(/g) || []).length;
+  assert.equal(stSaves, stRestores, `ShowtimeOverlayRenderer.ts unbalanced ctx.save (${stSaves}) vs ctx.restore (${stRestores})`);
+
+  // C. PWA/mobile meta tags + inline data:application/manifest+json in index.html & dist/index.html
+  for (const [label, doc] of [['index.html', html], ['dist/index.html', distHtml]]) {
+    for (const metaName of [
+      'theme-color',
+      'apple-mobile-web-app-capable',
+      'mobile-web-app-capable',
+      'apple-mobile-web-app-status-bar-style',
+      'apple-mobile-web-app-title',
+    ]) {
+      if (!new RegExp(`<meta[^>]+name=["']${metaName}["']`, 'i').test(doc)) {
+        missing.push(`${label} missing <meta name="${metaName}">`);
+      }
+    }
+    const manifestMatch = doc.match(/<link[^>]+rel=["']manifest["'][^>]+href=["'](data:application\/manifest\+json,[^"']+)["']/i);
+    if (!manifestMatch) {
+      missing.push(`${label} missing inline data:application/manifest+json link`);
+    } else {
+      const payload = manifestMatch[1].slice('data:application/manifest+json,'.length);
+      const manifest = JSON.parse(decodeURIComponent(payload));
+      if (manifest.display !== 'standalone') missing.push(`${label} manifest.display should be 'standalone'`);
+      if (manifest.background_color !== '#fff6e0') missing.push(`${label} manifest.background_color should be '#fff6e0'`);
+      if (manifest.theme_color !== '#ffd60a') missing.push(`${label} manifest.theme_color should be '#ffd60a'`);
+    }
+  }
+
+  // D. Title overlay pass-through & WCAG high-contrast disabled wardrobe button
+  const titleOverlayBlock = css.match(/\.title-overlay\s*\{([^}]*)\}/);
+  if (!titleOverlayBlock || !/pointer-events\s*:\s*none\b/.test(titleOverlayBlock[1])) {
+    missing.push('styles.css .title-overlay must set pointer-events: none');
+  }
+  for (const sel of ['.title-header-group', '.title-actions-dock']) {
+    const escaped = sel.replace('.', '\\.');
+    const blk = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+    if (!blk || !/pointer-events\s*:\s*auto\b/.test(blk[1])) {
+      missing.push(`styles.css ${sel} must set pointer-events: auto`);
+    }
+  }
+  const wardrobeDisabledOk = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].some(
+    (m) =>
+      m[1].includes('.wardrobe-action-btn:disabled') &&
+      /#e4dccb/i.test(m[2]) &&
+      /#262b38/i.test(m[2]) &&
+      /opacity\s*:\s*1\b/.test(m[2])
+  );
+  if (!wardrobeDisabledOk) {
+    missing.push('styles.css .wardrobe-action-btn:disabled must use high-contrast #262b38 on #e4dccb with opacity: 1');
+  }
+
+  // Balanced CSS braces & new pause/tab touch-action rules
+  let braceDepth = 0;
+  for (const ch of css) {
+    if (ch === '{') braceDepth += 1;
+    else if (ch === '}') {
+      braceDepth -= 1;
+      assert.ok(braceDepth >= 0, 'Unbalanced closing brace in styles.css');
+    }
+  }
+  assert.equal(braceDepth, 0, `Unbalanced braces in styles.css (depth=${braceDepth})`);
+  for (const sel of ['.pause-backdrop', '.setting-toggle-btn', '.collection-tab-btn', '.pause-action-btn', '.achievements-grid']) {
+    if (!css.includes(sel)) missing.push(`styles.css missing ${sel}`);
+  }
+
+  // E. GameEngine visibilitychange, blur & Escape pause handlers + destroy cleanup
+  if (!engine.includes("'visibilitychange'") || !engine.includes("removeEventListener('visibilitychange'")) {
+    missing.push("GameEngine.ts missing 'visibilitychange' add/remove listener");
+  }
+  if (!engine.includes("'blur'") || !engine.includes("removeEventListener('blur'")) {
+    missing.push("GameEngine.ts missing 'blur' add/remove listener");
+  }
+  if (!/e\.key\s*===\s*'Escape'\s*&&\s*this\.phase\s*===\s*'playing'/.test(engine)) {
+    missing.push("GameEngine.ts missing Escape pause toggle during 'playing'");
+  }
+
+  // F. HippoRenderer desktop drawCravingBubble right-side flip
+  if (!/!isPortrait\s*&&\s*state\.headX\s*<\s*370/.test(hippo)) {
+    missing.push('HippoRenderer.ts drawCravingBubble missing desktop flip condition (!isPortrait && state.headX < 370)');
+  }
+
+  // G. v6.0 Visual Polish: zero double-emoji prefixes, crisp inline SVG #btn-pause, 108px fever pill & tab title sync
+  const hud = read('src/ui/HudController.ts');
+  if (hud.includes('🏆 ${retail.achievementToastPrefix}')) {
+    missing.push('HudController.ts .achievement-toast must not double-prefix 🏆 before retail.achievementToastPrefix');
+  }
+  if (!/this\.feverLabelEl\.textContent\s*=\s*'FEVER'/.test(hud)) {
+    missing.push("HudController.ts must set feverLabelEl.textContent = 'FEVER' (no duplicate 🔥)");
+  }
+  if (!hud.includes("labelMap[key].replace(/^[^\\p{L}\\p{N}]+\\s*/u, '')")) {
+    missing.push('HudController.ts #pause-modal toggles must strip leading emoji from labelMap[key]');
+  }
+  if (!/key:\s*'sfxEnabled'[^\n]*icon:\s*'🔊'/.test(hud)) {
+    missing.push("HudController.ts sfxEnabled toggle should use '🔊' icon");
+  }
+  if (!/pauseBtn\.innerHTML\s*=[\s\S]{0,160}<svg viewBox="0 0 24 24"/.test(hud)) {
+    missing.push('HudController.ts #btn-pause must render a crisp inline 2-bar SVG icon');
+  }
+  if (!/this\.collectionTab\s*===\s*'faces'\s*\?\s*chrome\.encyclopediaTitle\s*:\s*retail\.tabAchievements/.test(hud)) {
+    missing.push('HudController.ts updateCollectionHeaderCount must switch header title per active tab');
+  }
+  const feverPillBlock = css.match(/\.hud-fever-pill\s*\{([^}]*)\}/);
+  if (!feverPillBlock || !/width\s*:\s*108px\b/.test(feverPillBlock[1])) {
+    missing.push('styles.css .hud-fever-pill must set width: 108px');
+  }
+
+  assert.equal(missing.length, 0, missing.join('; '));
+  return `granular audio + 1.18x tempo, [110,131,152] Danmaku + Clapperboard (${stSaves}/${stRestores}), PWA manifest, overlay pass-through, WCAG contrast, auto-pause, bubble flip & polish OK`;
+});
+
+// 16. Skill Fever Gauge, Stage Best Ranks, 12 Achievements & Title Toy Hippo Runtime Sim
+await check('16. Skill Fever Gauge, Stage Best Ranks, 12 Achievements & Title Toy Hippo runtime sim', async () => {
+  const types = read('src/types.ts');
+  const locales = read('src/i18n/locales.ts');
+  const engine = read('src/engine/GameEngine.ts');
+  const hud = read('src/ui/HudController.ts');
+  const css = read('src/ui/styles.css');
+  const missing = [];
+
+  // A. All 12 AchievementId values across types.ts, locales.ts & GameEngine.ts
+  for (const id of ACHIEVEMENT_IDS) {
+    if (!types.includes(`'${id}'`)) missing.push(`types.ts missing AchievementId '${id}'`);
+    if (!locales.includes(`'${id}'`)) missing.push(`locales.ts missing AchievementId '${id}'`);
+    if (!engine.includes(`'${id}'`)) missing.push(`GameEngine.ts missing AchievementId '${id}'`);
+  }
+  for (const fnName of ['getAchievementCatalog', 'getRetailUiCopy']) {
+    if (!new RegExp(`export\\s+function\\s+${fnName}\\s*\\(`).test(locales)) {
+      missing.push(`locales.ts missing exported ${fnName}()`);
+    }
+  }
+  if (!/export\s+const\s+ALL_ACHIEVEMENT_IDS\b/.test(locales)) {
+    missing.push('locales.ts missing exported ALL_ACHIEVEMENT_IDS');
+  }
+  for (const sym of ['stageBestRanks', 'feverGauge', 'unlockAchievement', 'chargeFeverGauge', 'activateFever']) {
+    if (!engine.includes(sym)) missing.push(`GameEngine.ts missing '${sym}'`);
+  }
+  for (const sym of ['stageBestRanks', 'feverGauge', 'achievement-toast', 'btn-tab-faces', 'btn-tab-achievements', 'hud-fever-pill']) {
+    if (!hud.includes(sym)) missing.push(`HudController.ts missing '${sym}'`);
+  }
+  for (const cls of ['.achievement-toast', '.hud-fever-pill', '.stage-rank-badge', '.achievement-card']) {
+    if (!css.includes(cls)) missing.push(`styles.css missing '${cls}'`);
+  }
+  assert.equal(missing.length, 0, missing.join('; '));
+
+  // B. Isolated runtime bundle simulation (v6.0 features end-to-end)
+  let saveDepth = 0;
+  const fillTexts = [];
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const mockCtx = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'save') return () => { saveDepth += 1; };
+        if (prop === 'restore') {
+          return () => {
+            saveDepth -= 1;
+            if (saveDepth < 0) throw new Error('ctx.restore() underflow in v6 runtime sim!');
+          };
+        }
+        if (prop === 'scale') {
+          return (sx, sy) => {
+            const ratio = Math.abs(sx) / Math.max(1e-6, Math.abs(sy));
+            if (ratio > 1.25 || ratio < 0.8) {
+              throw new Error(`Non-uniform canvas distortion detected: ctx.scale(${sx}, ${sy})`);
+            }
+          };
+        }
+        if (prop === 'fillText') return (s) => { fillTexts.push(String(s)); };
+        if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => grad;
+        if (prop === 'measureText') return (s) => ({ width: String(s).length * 9 });
+        return noop;
+      },
+      set() {
+        return true;
+      },
+    }
+  );
+
+  const viewW = 390;
+  const viewH = 844;
+  const canvasRect = { left: 6, top: 80, width: 378, height: 704 };
+
+  class MockElement {
+    constructor(tag) {
+      this.tagName = tag.toUpperCase();
+      this.id = '';
+      this.className = '';
+      this.textContent = '';
+      this._innerHTML = '';
+      this.style = {};
+      this.dataset = {};
+      this.attributes = new Map();
+      this.children = [];
+      this.parentElement = null;
+      this.listeners = new Map();
+      this.offsetWidth = 100;
+      this.disabled = false;
+      const self = this;
+      this.classList = {
+        _set() {
+          return new Set(self.className.split(/\s+/).filter(Boolean));
+        },
+        _sync(s) {
+          self.className = [...s].join(' ');
+        },
+        add(...cls) {
+          const s = this._set();
+          cls.forEach((c) => s.add(c));
+          this._sync(s);
+        },
+        remove(...cls) {
+          const s = this._set();
+          cls.forEach((c) => s.delete(c));
+          this._sync(s);
+        },
+        toggle(c, force) {
+          const s = this._set();
+          const on = force !== undefined ? Boolean(force) : !s.has(c);
+          if (on) s.add(c);
+          else s.delete(c);
+          this._sync(s);
+          return on;
+        },
+        contains(c) {
+          return this._set().has(c);
+        },
+      };
+    }
+    set innerHTML(v) {
+      this._innerHTML = v;
+      if (v === '') this.children = [];
+    }
+    get innerHTML() {
+      return this._innerHTML;
+    }
+    appendChild(child) {
+      if (child.parentElement) {
+        child.parentElement.children = child.parentElement.children.filter((c) => c !== child);
+      }
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) {
+      nodes.forEach((n) => {
+        if (typeof n === 'object' && n) this.appendChild(n);
+      });
+    }
+    insertBefore(node, ref) {
+      if (node.parentElement) {
+        node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
+      }
+      node.parentElement = this;
+      const idx = this.children.indexOf(ref);
+      if (idx >= 0) this.children.splice(idx, 0, node);
+      else this.children.push(node);
+      return node;
+    }
+    removeChild(child) {
+      this.children = this.children.filter((c) => c !== child);
+      child.parentElement = null;
+      return child;
+    }
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+    }
+    getAttribute(k) {
+      return this.attributes.get(k) ?? null;
+    }
+    closest(sel) {
+      if (sel === '#app') {
+        let cur = this;
+        while (cur) {
+          if (cur.id === 'app') return cur;
+          cur = cur.parentElement;
+        }
+      }
+      return null;
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    removeEventListener(type, fn) {
+      if (!this.listeners.has(type)) return;
+      this.listeners.set(
+        type,
+        this.listeners.get(type).filter((f) => f !== fn)
+      );
+    }
+    dispatchEvent(evt) {
+      evt.target = evt.target ?? this;
+      for (const fn of this.listeners.get(evt.type) || []) fn(evt);
+    }
+    click() {
+      this.dispatchEvent({ type: 'click', target: this, preventDefault: noop });
+    }
+    setPointerCapture() {}
+  }
+
+  class HTMLCanvasElement extends MockElement {
+    constructor() {
+      super('canvas');
+      this.width = 960;
+      this.height = 600;
+    }
+    getContext(kind) {
+      return kind === '2d' ? mockCtx : null;
+    }
+    getBoundingClientRect() {
+      return canvasRect;
+    }
+    toDataURL() {
+      return 'data:image/png;base64,AA==';
+    }
+  }
+
+  const findAll = (root, pred, out = []) => {
+    if (pred(root)) out.push(root);
+    for (const c of root.children) findAll(c, pred, out);
+    return out;
+  };
+  const hasClass = (el, cls) => el.className.split(/\s+/).includes(cls);
+
+  const appEl = new MockElement('div');
+  appEl.id = 'app';
+  appEl.className = 'is-title';
+  const canvasEl = new HTMLCanvasElement();
+  canvasEl.id = 'game-canvas';
+  const uiRootEl = new MockElement('div');
+  uiRootEl.id = 'ui-root';
+  const bodyEl = new MockElement('body');
+  appEl.append(canvasEl, uiRootEl);
+  bodyEl.appendChild(appEl);
+
+  let rafQueue = [];
+  const flushFrame = (ts) => {
+    const batch = rafQueue;
+    rafQueue = [];
+    for (const cb of batch) cb(ts);
+  };
+
+  const winListeners = new Map();
+  const docListeners = new Map();
+  let docHidden = false;
+  const storage = new Map([
+    ['kaba_taro_guide_seen_v2', '1'],
+    [
+      'kaba_taro_save_v1',
+      JSON.stringify({
+        highScore: 6800,
+        unlockedMoods: ['idle'],
+        coins: 400,
+        unlockedCostumes: ['none'],
+        equippedCostume: 'none',
+        stageBestRanks: { 1: 'S', 4: 'A' },
+        unlockedAchievements: ['first_tiny_seed'],
+        settings: {
+          bgmEnabled: true,
+          sfxEnabled: true,
+          voiceEnabled: true,
+          danmakuEnabled: true,
+        },
+      }),
+    ],
+  ]);
+  let virtualNow = 1000;
+  let nextTimerId = 1;
+  const origPerformanceNow = globalThis.performance?.now?.bind(globalThis.performance);
+
+  globalThis.HTMLElement = MockElement;
+  globalThis.HTMLCanvasElement = HTMLCanvasElement;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.MutationObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.localStorage = {
+    getItem: (k) => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, String(v)),
+  };
+  globalThis.requestAnimationFrame = (cb) => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  };
+  globalThis.cancelAnimationFrame = noop;
+  globalThis.setTimeout = () => nextTimerId++;
+  globalThis.clearTimeout = noop;
+  globalThis.performance = { now: () => virtualNow };
+  globalThis.window = globalThis;
+  Object.defineProperty(globalThis, 'innerWidth', { get: () => viewW, configurable: true });
+  Object.defineProperty(globalThis, 'innerHeight', { get: () => viewH, configurable: true });
+  globalThis.devicePixelRatio = 2;
+  globalThis.visualViewport = { addEventListener: noop, removeEventListener: noop };
+  globalThis.addEventListener = (type, fn) => {
+    if (!winListeners.has(type)) winListeners.set(type, []);
+    winListeners.get(type).push(fn);
+  };
+  globalThis.removeEventListener = noop;
+  const docObj = {
+    readyState: 'complete',
+    body: bodyEl,
+    head: new MockElement('head'),
+    createElement: (tag) => (tag === 'canvas' ? new HTMLCanvasElement() : new MockElement(tag)),
+    getElementById: (id) => findAll(bodyEl, (el) => el.id === id)[0] ?? null,
+    querySelectorAll: () => [],
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener: noop,
+  };
+  Object.defineProperty(docObj, 'hidden', { get: () => docHidden, configurable: true });
+  globalThis.document = docObj;
+
+  try {
+    const assetsDir = path.join(ROOT, 'dist', 'assets');
+    const jsFile = fs.readdirSync(assetsDir).find((f) => f.endsWith('.js'));
+    await import(`${pathToFileURL(path.join(assetsDir, jsFile)).href}?v6-check16`);
+
+    // 1. Title screen renders cleanly with Stage Rank Badges ('S' on Stage 1, 'A' on Stage 4 SP)
+    const portraitW = canvasEl.width / 2;
+    const portraitH = canvasEl.height / 2;
+    assert.equal(portraitW, 540, `Expected portrait logicalW=540, got ${portraitW}`);
+    virtualNow += 16;
+    flushFrame(virtualNow);
+    assert.equal(saveDepth, 0, `v6 title frame leaked ctx.save() depth=${saveDepth}`);
+
+    const stageBtns = findAll(uiRootEl, (el) => hasClass(el, 'stage-num-btn'));
+    assert.equal(stageBtns.length, 4, `Expected 4 stage selector buttons, got ${stageBtns.length}`);
+    const rank1 = findAll(stageBtns[0], (el) => hasClass(el, 'stage-rank-badge'))[0];
+    const rank4 = findAll(stageBtns[3], (el) => hasClass(el, 'stage-rank-badge'))[0];
+    assert.equal(rank1?.textContent, 'S', `Expected Stage 1 best rank badge 'S', got '${rank1?.textContent}'`);
+    assert.equal(rank4?.textContent, 'A', `Expected Stage 4 SP best rank badge 'A', got '${rank4?.textContent}'`);
+
+    // 2. Title screen interactive Toy Hippo: 2 left-nostril pokes trigger Giant Sneeze with zero side effects
+    const titleHeadY = Math.round(portraitH * 0.39);
+    const nostrilLogicalX = 217;
+    const nostrilLogicalY = titleHeadY - 40;
+    const pokeClientX = canvasRect.left + (nostrilLogicalX / portraitW) * canvasRect.width;
+    const pokeClientY = canvasRect.top + (nostrilLogicalY / portraitH) * canvasRect.height;
+
+    canvasEl.dispatchEvent({ type: 'pointerdown', clientX: pokeClientX, clientY: pokeClientY, pointerId: 21 });
+    virtualNow += 32;
+    flushFrame(virtualNow);
+    assert.equal(saveDepth, 0, `v6 title poke 1 leaked ctx.save() depth=${saveDepth}`);
+
+    fillTexts.length = 0;
+    canvasEl.dispatchEvent({ type: 'pointerdown', clientX: pokeClientX, clientY: pokeClientY, pointerId: 22 });
+    virtualNow += 32;
+    flushFrame(virtualNow);
+    assert.equal(saveDepth, 0, `v6 title sneeze frame leaked ctx.save() depth=${saveDepth}`);
+    assert.ok(
+      fillTexts.some((t) => t.includes('哈啾')),
+      `Double-poking nostrils on Title screen must trigger Giant Sneeze pop ('哈啾!!'), got: ${fillTexts.slice(0, 12).join(', ')}`
+    );
+    const postPokeSave = JSON.parse(storage.get('kaba_taro_save_v1'));
+    assert.equal(
+      postPokeSave.unlockedAchievements.length,
+      1,
+      'Title screen nostril sneeze must NOT unlock sneeze_typhoon achievement'
+    );
+
+    // 3. 2-Tab Collection Book (#btn-encyclopedia -> #btn-tab-achievements renders 12 cards)
+    globalThis.document.getElementById('btn-encyclopedia').click();
+    const tabAch = globalThis.document.getElementById('btn-tab-achievements');
+    const tabFaces = globalThis.document.getElementById('btn-tab-faces');
+    assert.ok(tabAch && tabFaces, 'Collection tabs #btn-tab-faces / #btn-tab-achievements missing');
+    tabAch.click();
+    const achCards = findAll(bodyEl, (el) => hasClass(el, 'achievement-card'));
+    assert.equal(achCards.length, 12, `Expected 12 .achievement-card items, got ${achCards.length}`);
+    const unlockedCards = achCards.filter((c) => hasClass(c, 'is-unlocked'));
+    assert.equal(unlockedCards.length, 1, `Expected 1 unlocked achievement card, got ${unlockedCards.length}`);
+    globalThis.document.getElementById('btn-close-encyclopedia').click();
+
+    // 4. Start Stage 1 -> Clapperboard intro plays ('ST.1' + 'ACTION!!') and clears cleanly into active play
+    stageBtns[0].click();
+    globalThis.document.getElementById('btn-start-variety').click();
+    let clapperActionSeen = false;
+    let clapperStageSeen = false;
+    for (let i = 0; i < 42; i++) {
+      fillTexts.length = 0;
+      virtualNow += 32;
+      flushFrame(virtualNow);
+      assert.equal(saveDepth, 0, `v6 Stage 1 intro frame ${i} leaked ctx.save() depth=${saveDepth}`);
+      if (fillTexts.includes('ACTION!!')) clapperActionSeen = true;
+      if (fillTexts.includes('ST.1')) clapperStageSeen = true;
+    }
+    assert.ok(clapperStageSeen, "Stage 1 Clapperboard intro must render 'ST.1'");
+    assert.ok(clapperActionSeen, "Stage 1 Clapperboard intro must stamp 'ACTION!!' at snap");
+
+    // Verify intro cleared (subsequent frame no longer renders ACTION!!)
+    fillTexts.length = 0;
+    virtualNow += 32;
+    flushFrame(virtualNow);
+    assert.equal(saveDepth, 0, `v6 post-intro active frame leaked ctx.save() depth=${saveDepth}`);
+    assert.ok(!fillTexts.includes('ACTION!!'), 'Clapperboard intro must clear into active play after 1.2s');
+
+    // 5. Pause Modal (#btn-pause -> #pause-modal) & 4 Granular Settings Toggles persisted to localStorage
+    const pauseBtn = globalThis.document.getElementById('btn-pause');
+    const pauseModal = globalThis.document.getElementById('pause-modal');
+    assert.ok(pauseBtn && pauseModal, '#btn-pause or #pause-modal missing');
+    assert.ok(hasClass(pauseModal, 'is-hidden'), '#pause-modal must start hidden');
+    pauseBtn.click();
+    assert.ok(!hasClass(pauseModal, 'is-hidden'), 'Clicking #btn-pause must open #pause-modal');
+
+    const toggleIds = [
+      ['btn-toggle-bgm', 'bgmEnabled'],
+      ['btn-toggle-sfx', 'sfxEnabled'],
+      ['btn-toggle-voice', 'voiceEnabled'],
+      ['btn-toggle-danmaku', 'danmakuEnabled'],
+    ];
+    for (const [id, key] of toggleIds) {
+      const btn = globalThis.document.getElementById(id);
+      assert.ok(btn, `Missing settings toggle #${id}`);
+      btn.click();
+      const s = JSON.parse(storage.get('kaba_taro_save_v1')).settings;
+      assert.equal(s[key], false, `Clicking #${id} must persist settings.${key}=false`);
+      assert.ok(hasClass(btn, 'is-off'), `Clicking #${id} must apply .is-off class`);
+    }
+
+    // Resume via #btn-resume
+    globalThis.document.getElementById('btn-resume').click();
+    assert.ok(hasClass(pauseModal, 'is-hidden'), 'Clicking #btn-resume must close #pause-modal');
+
+    // 6. Auto-pause via visibilitychange & toggle pause via Escape key
+    docHidden = true;
+    for (const fn of docListeners.get('visibilitychange') || []) fn({ type: 'visibilitychange' });
+    assert.ok(!hasClass(pauseModal, 'is-hidden'), 'visibilitychange (hidden=true) must auto-open #pause-modal');
+    docHidden = false;
+    for (const fn of winListeners.get('keydown') || []) fn({ type: 'keydown', key: 'Escape', preventDefault: noop });
+    assert.ok(hasClass(pauseModal, 'is-hidden'), 'Pressing Escape while paused must resume & close #pause-modal');
+    for (const fn of winListeners.get('keydown') || []) fn({ type: 'keydown', key: 'Escape', preventDefault: noop });
+    assert.ok(!hasClass(pauseModal, 'is-hidden'), 'Pressing Escape while playing must pause & open #pause-modal');
+
+    // Confirm zero duplicate live DOM IDs
+    const liveCounts = new Map();
+    for (const el of findAll(bodyEl, (e) => Boolean(e.id))) {
+      liveCounts.set(el.id, (liveCounts.get(el.id) ?? 0) + 1);
+    }
+    for (const [id, count] of liveCounts.entries()) {
+      assert.equal(count, 1, `Duplicate live DOM ID #${id} mounted ${count} times`);
+    }
+
+    return `12 achievements (1 unlocked), Stage ranks S/A, title nose sneeze, ST.1 Clapperboard ACTION!!, #pause-modal + 4 toggles, visibilitychange/Escape OK (${liveCounts.size} unique live IDs, saveDepth=0)`;
   } finally {
     if (origPerformanceNow) {
       globalThis.performance = { now: origPerformanceNow };

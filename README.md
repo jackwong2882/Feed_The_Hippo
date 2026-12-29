@@ -1,30 +1,30 @@
 <div align="center">
 
-# 爆笑！喂河馬大作戰 `v5.0`
+# 爆笑！喂河馬大作戰 `v6.0`
 ### カバ太郎のエサやり劇場 &nbsp;/&nbsp; FEED KABA-TARO!
 
-**黃金時段特別篇（v5.0）：通告費換裝室 × 實時彈幕留言 × 空中紙扇拍返去 × 最後12秒決賽高潮！**  
-**ゴールデン特番（v5.0）：ギャラ着せ替え × 実況弾幕 × 空中ハリセン打ち返し × ラスト12秒SP！**  
-**Golden Prime-Time Special (v5.0): Costume Wardrobe & Coins, Live Danmaku Chat, Mid-Air Harisen Smash & Stage 4 SP Climax**
+**商業零售完全版（v6.0）：暫停設定選單 × 1.2s 場記板開場 × 技巧集氣 Fever × 關卡評級蓋章 × 12 項成就圖鑑 × PWA 離線版！**  
+**完全市販版（v6.0）：ポーズ設定 × 1.2秒カチンコOP × スキルFeverゲージ × ステージ評価スタンプ × 実績12種 × PWA対応！**  
+**Commercial Retail Edition (v6.0): Pause & Settings, 1.2s Clapperboard Intro, Skill-Driven Fever Gauge, Stage Mastery Ranks, 12 Achievements & Offline PWA**
 
-![Version 5.0](https://img.shields.io/badge/Version-v5.0_Golden_SP-ff2e63?style=flat-square)
+![Version 6.0](https://img.shields.io/badge/Version-v6.0_Commercial_Retail-ff2e63?style=flat-square)
 ![Mobile First 100dvh](https://img.shields.io/badge/Mobile_First-100dvh_Anti--Zoom-ff4136?style=flat-square)
 ![Desktop Stage](https://img.shields.io/badge/Desktop_Stage-960%C3%97600_60fps-e67e22?style=flat-square)
-![Web Audio 24 SFX](https://img.shields.io/badge/Audio-24_SFX_%2B_17_Voice_Gags-9b59b6?style=flat-square)
+![Web Audio 26 SFX](https://img.shields.io/badge/Audio-26_SFX_%2B_17_Voice_Gags-9b59b6?style=flat-square)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178c6?style=flat-square)
 ![Vite](https://img.shields.io/badge/Vite-6.0-646cff?style=flat-square)
 ![Languages](https://img.shields.io/badge/i18n-繁中%20%7C%20日本語%20%7C%20EN-ffd60a?style=flat-square)
-![Zero External Assets](https://img.shields.io/badge/Assets-100%25_Procedural_Offline-2ecc71?style=flat-square)
-![Checks 14/14](https://img.shields.io/badge/Verify-14%2F14_Checks_Passed-16a34a?style=flat-square)
+![Zero External Assets](https://img.shields.io/badge/Assets-100%25_Procedural_Offline_PWA-2ecc71?style=flat-square)
+![Checks 16/16](https://img.shields.io/badge/Verify-16%2F16_Checks_Passed-16a34a?style=flat-square)
 
 </div>
 
 ```
   ╔════════════════════════════════════════════════════════════════════╗
   ║   💬 88888888 黃金時段開播！     💬 田中個假髮飛咗🤣    💬 神救球! ║
-  ║ 🔴 LIVE 爆笑河馬TV  [SCORE: 8,620 / 目標 8,500] [TIME: 09] [❓]    ║
+  ║ 🔴 LIVE 爆笑河馬TV  [SCORE: 8,620 / 目標 8,500] [TIME: 09] [⏸][❓] ║
   ║ ┌──────────────────────────┐  [🔥 LAST 12s! ×1.5 衝刺!] [🪙 1,450] ║
-  ║ │🎬 急急如律令  +750  11s  │  [ 🧽 抹螢幕 +30! ]                   ║
+  ║ │🎬 急急如律令  +750  11s  │  [FEVER ████████░░ 82%] [🧽 +30!]     ║
   ║ │餵「核爆山葵」噴火燒甩佢！│  \   ⚡拍返去!    /    [ ☂️ SPACE ]    ║
   ║ └──────────────────────────┘   \  ((👑王冠)) /                     ║
   ║  🔥禿頭飛行假髮!       ◄── 👁️ 追眼/抖頭 イヤイヤ!! ──►  🔴99.9K🔥  ║
@@ -41,7 +41,56 @@
 
 ---
 
-## 🏆 v5.0 全新黃金時段特別篇 / v5.0 ゴールデン特番アップデート / What's New in v5.0 (Golden Prime-Time Special)
+## 👑 v6.0 商業零售完全版 / v6.0 完全市販版 / What's New in v6.0 (Commercial Retail Edition)
+
+**v6.0（商業零售完全版）** 在 v5.0 黃金時段特別篇之上完成全套商業級打磨：新增 **暫停與獨立開關設定視窗**、**1.2 秒綜藝場記板開場＋最後 12 秒 `1.18×` BGM 加速**、**關卡最佳評級印章（`S/A/B/C`）**、**技巧集氣 Fever 條**、**主畫面可互動玩具河馬**、**雙分頁圖鑑與 12 項成就（附即時提示條）**，以及 **手機安全彈幕軌道與離線 PWA 封裝**！
+
+### 1. ⏸️ 暫停與設定視窗（`#btn-pause` / `#pause-modal`）
+- **雙重暫停觸發**：點擊頂部清晰雙豎線內聯 SVG **`#btn-pause`** 按鈕、按 **`Escape`** 鍵，或切換分頁（`visibilitychange`）/ 視窗失焦（`window.blur`）均會自動暫停。
+- **4 組獨立持久開關（`GameSettings`）**：`BGM`、`SFX`、`Voice`（語音吐槽）、`Danmaku`（彈幕留言）各自獨立切換並寫入 `localStorage`（`kaba_taro_save_v1`），標題圖示零重複 Emoji。
+
+### 2. 🎬 1.2s 綜藝場記板開場 ＆ `1.18×` 高潮 BGM 加速
+- 每話開播播放 **1.2 秒綜藝電視場記板（Clapperboard Episode Intro）** 拍合動畫，定格彈出 **`ACTION!!`** 爆星印章與 **`'clapperboard'`** 拍子木音效。
+- 進入最後 12 秒黃金衝刺（Climax）時，背景音樂速度即時加速至 **`1.18×`**！
+
+### 3. 💮 關卡最佳評級印章（Stage Mastery Best-Rank Stamps）
+- 標題選關列（`1` / `2` / `3` / `SP`）直接蓋上每關歷史最佳通關評級印章：**`S`** / **`A`** / **`B`** / **`C`**（持久化於 `stageBestRanks`）。
+
+### 4. 🔥 技巧集氣 Fever 條（Skill-Driven Fever Gauge）
+- 全新 **`0–100%` 技能能量條（`.hud-fever-pill`）**：透過精準命中、空中紙扇救球、手動 `MEGA GULP`、抹鏡頭污漬與導演大字報指令持續充能，**滿 `100%` 自動啟動 FEVER ×2！**
+
+### 5. 🦛 主畫面可互動玩具河馬（Interactive Title Screen Toy Hippo）
+- 標題覆蓋層中央區開放**指標穿透（center pass-through）**：玩家在主畫面即可直接 **拖拉橡膠鼻伸縮回彈**，或 **連篤兩下鼻孔引爆超大噴嚏**！
+
+### 6. 📚 雙分頁收藏圖鑑：13 表情 ＋ 12 成就（2-Tab Collection Book & Live Toast）
+- 收藏圖鑑升級為雙分頁切換：**`📖` 13 種崩壞表情（`#btn-tab-faces`）** ＋ **`🏆` 12 項成就（`#btn-tab-achievements`）**，標題隨分頁同步切換。
+- 成就獎勵 **`🪙 100–300`** 通告費，解鎖時播放 **`'achievement'`** 音效並於上方彈出 **不擋操作的即時解鎖提示條（`.achievement-toast`）**。
+
+| # | Icon | Achievement ID | 繁體中文 | 日本語 | English | 獎勵 / Coins |
+| :---: | :---: | :--- | :--- | :--- | :--- | :---: |
+| 1 | 🌱 | `first_tiny_seed` | 1mm 挑釁新人 | 1mm挑発デビュー | Ant-Sized Disrespect | `🪙 100` |
+| 2 | ✨ | `diet_miracle` | 減肥之神奇跡 | 奇跡のダイエット神 | Diet Miracle Chef | `🪙 200` |
+| 3 | 🔥 | `tanaka_bald` | 地中海大曝光 | ヅラ炎上の張本人 | Toupee Arsonist | `🪙 150` |
+| 4 | 📱 | `influencer_99k` | 99.9K 公關災難 | 同接99.9Kの悪魔 | 99.9K Live Disaster | `🪙 150` |
+| 5 | 🐹 | `hamster_gulp_4` | 終極倉鼠大吞王 | 究極ハムスター丸呑み | Maximum Hamster Gulp | `🪙 200` |
+| 6 | ⚡ | `harisen_savior` | 凌空紙扇神救球 | ハリセン神レシーブ | Harisen Clutch Save | `🪙 180` |
+| 7 | 🤧 | `sneeze_typhoon` | 乞嗤颱風警報 | くしゃみ台風注意報 | Sneeze Typhoon | `🪙 120` |
+| 8 | 🧽 | `squeaky_cleaner` | 鏡頭清潔大使 | カメラレンズ磨き職人 | Squeaky Clean Crew | `🪙 150` |
+| 9 | ☂️ | `umbrella_master` | 擋屎遮神護體 | 絶対防御・傘マスター | Umbrella Guardian | `🪙 180` |
+| 10 | 🎬 | `director_pet` | 導演心頭愛寵 | ディレクターの秘蔵っ子 | Director’s Favorite | `🪙 220` |
+| 11 | 🎭 | `fashion_hippo` | 潮流血汗河馬 | オシャレ番長カバ | Drip Check Passed | `🪙 200` |
+| 12 | 🏆 | `s_rank_legend` | 黃金檔 S 級傳說 | ゴールデンSランク伝説 | Prime-Time S Legend | `🪙 300` |
+
+### 7. ✨ 視覺、音效與行動端精雕（Polished UI, Audio & Offline PWA）
+- **26 種程序化 Web Audio 音效**：於 v5.0 的 24 種音效外新增 **`clapperboard`** 與 **`achievement`**，配合 17 組三語雙層配音。
+- **36 個唯一 DOM ID ＆ `16/16` 自動化驗證**：[`tests/verify-build.mjs`](tests/verify-build.mjs) 擴充至 **16 項完整檢查**。
+- **防遮擋佈局打磨**：直向手機彈幕安全軌道上移/調整至 **`[110, 131, 152]`** 完全避開 TV Wipe 與導演大字報；桌機嘴饞氣泡自動翻轉至右側以避開 `1,800kg` 牌匾。
+- **高對比與零重複 Emoji**：衣櫃未解鎖按鈕採 **WCAG 高對比配色**；`#btn-pause` 採雙豎線內聯 SVG；`.achievement-toast`、`.hud-fever-pill`（`FEVER` / `108px`）與 `#pause-modal` 開關全面清除重複前綴 Emoji。
+- **離線安全內聯 PWA**：`index.html` 內嵌 `data:application/manifest+json` 與行動端 Web-App Meta 標籤（`theme-color`、`apple-mobile-web-app-capable`、`mobile-web-app-capable`）。
+
+---
+
+## 🏆 v5.0 黃金時段特別篇（全數保留）/ v5.0 継続機能 / Retained v5.0 Features (Golden Prime-Time Special)
 
 **v5.0（黃金時段特別篇）** 在 v4.0 完全體（A + B + C）之上，全面導入 **持久通告費與 6 套即時換裝衣櫃**、**NicoNico / TikTok 實時彈幕留言**、**空中紙扇絕殺拍返去（+45ms 微頓幀與震動回饋）**、**最後 12 秒黃金高潮與第 4 話 `SP` 大結局**，以及 **播畢收視率與 MVP 爆笑獎盃報告**！
 
@@ -152,7 +201,7 @@
 - **左上疊層防重疊（`.stage-top-left-stack`）**：統合 `.kanpe-card`、`.fever-banner`、`.micro-event-banner` 與 `.screen-wipe-pill`，保留 `144px` 空間絕不擋住 `LIVE 河馬TV`。
 - **桌機開遮鈕避讓網紅**：桌機寬螢幕下，非警報狀態的 `.umbrella-btn` 停泊於 **`right: 10px; bottom: 52%`**（網紅 `6.0K` 徽章上方的空池水區）；尻尾警報 `.is-alert` 時彈出至醒目的 **`right: 16px; bottom: 38%`**。
 - **手機沙盒抽屜自動讓位**：直向手機展開 `.sandbox-drawer` 時會自動隱藏 `.tv-wipe`（`.hide-for-sandbox`），收合後立即恢復顯示，12 件道具一鍵選取絕不撞框。
-- **雙層配音演進至 17 組三語台詞（`GagVoiceEvent`）**：在 v3.0 的 11 組台詞上，v4.0 新增 **`mission_new`**、**`mission_clear`**、**`npc_hit`**（共 14 組），**v5.0** 再新增 **`harisen_save`**、**`climax_rush`**、**`costume_equip`**（共 **17 組**）；自動化驗證腳本 [`tests/verify-build.mjs`](tests/verify-build.mjs) 擴充至 **`14/14` 全通過**（涵蓋 **25 個不重複 DOM ID**）！
+- **雙層配音演進至 17 組三語台詞（`GagVoiceEvent`）**：在 v3.0 的 11 組台詞上，v4.0 新增 **`mission_new`**、**`mission_clear`**、**`npc_hit`**（共 14 組），**v5.0** 再新增 **`harisen_save`**、**`climax_rush`**、**`costume_equip`**（共 **17 組**）；自動化驗證腳本 [`tests/verify-build.mjs`](tests/verify-build.mjs) 至 **v6.0** 已擴充至 **`16/16` 全通過**（涵蓋 **36 個不重複 DOM ID**）！
 
 ---
 
@@ -173,8 +222,8 @@
 
 - **📀 刮碟 BGM 靜音「間 / Ma」1.8 秒 ＋ 孤獨烏鴉 ＋ 1mm 裂屏吐回**  
   - 非減肥期餵下 `1mm tiny_seed` 即刻觸發 **`record_scratch`** 切斷 BGM **1.8 秒**，接孤獨烏鴉 **`カァー…`（`crow_caw`）**，再將 **1mm 小豆芽吐回鏡頭砸裂玻璃（`seed_crack`）**，同時狙爆 6K-Chan 補光燈！
-- **🔊 24 種 Web Audio 合成音效 × 17 組雙層三語配音（24 SFX & Dual-Layer Voice Callouts）**  
-  - 原有 16 種音效＋8 種綜藝喜劇音效（`record_scratch`、`crow_caw`、`mega_gulp`、`spit_gatling`、`sneeze`、`audience_laugh`、`audience_gasp`、`squeak_wipe`）。
+- **🔊 26 種 Web Audio 合成音效 × 17 組雙層三語配音（26 SFX & Dual-Layer Voice Callouts）**  
+  - 原有 16 種音效＋8 種綜藝喜劇音效（`record_scratch`、`crow_caw`、`mega_gulp`、`spit_gatling`、`sneeze`、`audience_laugh`、`audience_gasp`、`squeak_wipe`）＋ **v6.0 新增 2 種**（`clapperboard`、`achievement`）。
   - **雙層配音（`speakGagVoice`）**：100% 離線 **Formant 卡通人聲咆哮**（`tsukkomi` / `hype` / `deadpan` / `panic`）疊加瀏覽器 **`window.speechSynthesis`**（`zh-HK` / `ja-JP` / `en-US`）唸出 **17 組三語吐槽台詞**（含 v5.0 的 `harisen_save`、`climax_rush`、`costume_equip`），靜音時同步取消語音與震動。
 - **🧽 5 種第四面牆鏡頭污漬 — 手指摩擦刮乾淨 `+30`！（4th-Wall Glass Splatters & Squeegee Wipe）**  
   - 5 種緩緩滑落的鏡頭污漬：**`seed_crack`**（豆芽裂屏）、**`melon_juice`**（西瓜汁）、**`sneeze_snot`**（噴嚏鼻涕）、**`cabbage_leaf`**（椰菜葉）、**`mud_blob`**（屁股泥雨）。直接用**手指或滑鼠摩擦**螢幕伴隨 `squeak_wipe` 刮乾淨，每塊賺 **`+30pt`**！
@@ -201,7 +250,7 @@
 
 - **中文**：靈感源自經典迷因梗 **「Tiny Seed For My Hippo 😂🌱🦛」** 與 **「Sweating blood?（河馬流血定流汗？）」**！當體重 1,800kg 的暴躁河馬 **卡巴太郎（Kaba-taro）**、倒楣的 **飼育員田中** 與搶流量的 **網紅 6K-Chan** 同框開錄，再加上瘋狂舉牌的綜藝導演大字報……一場失控的血汗直播事故正式登場！
 - **日本語**：海外ミーム **「Tiny Seed For My Hippo 😂🌱🦛」** と **「Sweating blood?（血の汗？）」** に着想を得た、昭和〜平成バラエティ×物理ドタバタ2Dアクション！**カバ太郎**・**飼育員田中**・**配信者6K-Chan** を巻き込み、ADカンペの無茶振りを達成して高視聴率を叩き出そう！
-- **English**: Inspired by ***"Tiny Seed For My Hippo 😂🌱🦛"*** and ***"Sweating blood?"***, **Feed Kaba-taro v5.0** puts a 1,800kg slapstick hippo — decked out in unlockable costumes with live Danmaku chat scrolling overhead — between two hapless bystanders, Zookeeper Tanaka and streamer 6K-Chan, while an unhinged variety-show director slams down spiral-bound kanpe cue cards leading into the Stage 4 `SP` Golden Climax finale.
+- **English**: Inspired by ***"Tiny Seed For My Hippo 😂🌱🦛"*** and ***"Sweating blood?"***, **Feed Kaba-taro v6.0** puts a 1,800kg slapstick hippo — decked out in unlockable costumes with live Danmaku chat scrolling overhead — between two hapless bystanders, Zookeeper Tanaka and streamer 6K-Chan, while an unhinged variety-show director slams down clapperboards and spiral-bound kanpe cue cards leading into the Stage 4 `SP` Golden Climax finale.
 
 ---
 
@@ -271,12 +320,14 @@ flowchart LR
 
 ### 特色系統 / Extra Features
 
-- **🎭 換裝室與持久通告費 (`#btn-wardrobe` / `#wardrobe-modal`)**：6 套服裝（含 `0` ~ `1,400 🪙` 價格梯度）儲存於 `localStorage`（`kaba_taro_save_v1`），局中開啟自動暫停。
+- **⏸️ 暫停與獨立設定 (`#btn-pause` / `#pause-modal`)**：頂部雙豎線內聯 SVG 暫停鈕、`Escape` 鍵或分頁切換 (`visibilitychange`) / 失焦 (`blur`) 自動暫停，內建 **BGM / SFX / Voice / Danmaku** 4 組獨立持久開關。
+- **🎭 換裝室與持久通告費 (`#btn-wardrobe` / `#wardrobe-modal`)**：6 套服裝（`0` ~ `1,400 🪙`）＋ WCAG 高對比未解鎖按鈕，儲存於 `localStorage`（`kaba_taro_save_v1`），局中開啟自動暫停。
 - **❓ 四格漫畫玩法教學 (`#btn-how-to-play`)**：首玩自動彈出，內建 4 格全彩內聯 SVG 圖解，開啟期間自動暫停遊戲。
-- **📖 崩壞表情圖鑑 (`#btn-encyclopedia`)**：收錄全部 **13 種** 表情（`idle`, `mouth_open`, `fake_closed`, `chewing_happy`, `tiny_seed_stare`, `spicy_fire`, `sour_pucker`, `shoujo_sparkle`, `phone_burp`, `rock_bonk`, `balloon_shock`, `tail_propeller`, `vacuum_inhale`），開啟時自動暫停。
+- **📚 雙分頁收藏圖鑑 (`#btn-encyclopedia`)**：**`📖` 13 種崩壞表情（`#btn-tab-faces`）** ＋ **`🏆` 12 項成就（`#btn-tab-achievements`，獎 `100–300 🪙` ＋ 即時提示條）**，開啟時自動暫停。
+- **💮 關卡最佳評級印章 ＆ 🔥 技巧集氣 Fever 條**：選關列顯示 `S/A/B/C` 最佳印章；局內 `0–100%` 技能能量條集滿自動觸發 FEVER ×2！
 - **📊 播畢收視率與 MVP 獎盃結算**：結算視窗顯示最高收視率 (`📺 %`)、本場通告費 (`+🪙`) 與 10 大 `MvpGagId` 榮譽稱號。
 - **📸 截圖抽卡發文 (`#btn-capture-meme`)**：一鍵合成附帶紅底 LIVE 徽章與字幕條的迷因圖片下載分享！
-- **🌐 即時三語切換 (`zh` / `ja` / `en`)**：標題、教學、6 套服裝、11 類彈幕、10 大 MVP 獎盃、8 大導演大字報、NPC 台詞與 17 組配音即時切換。
+- **🌐 即時三語切換 (`zh` / `ja` / `en`)**：標題、教學、6 套服裝、12 項成就、11 類彈幕、10 大 MVP 獎盃、8 大導演大字報、NPC 台詞與 17 組配音即時切換。
 
 ---
 
@@ -287,17 +338,18 @@ flowchart LR
 | **Hold & Swipe UP / Pull-Back Slingshot** | 按住底部食物卡**向上滑動**或**向下拉彈弓**，配合 14 點拋物線（含風偏）拋向河馬或兩側 NPC（直接砸 NPC **`+120`**；`!` 陷阱滑入水池 **`+50` / `+15 🪙`**） | フードカードを**上フリック**／**下に引いて**14点弾道で河馬か両脇NPCへ！（NPC直撃 **`+120`**、`!`罠は左右の池で **`+50` / `+15 🪙`**） | Hold a food card & **swipe UP** or **pull back** using the wind-aware 14-dot arc! Aim at Kaba-taro, bonk NPCs (`+120`), or dump `!` traps in the pond (`+50` / `+15 🪙`) |
 | **Mid-Air Harisen Smash (`⚡ 拍返去!`)** | 美食彈開飛在空中時，**直接點擊/輕觸**揮紙扇拍回大口（**`+300pt` / `+50 🪙`**＋`45ms` 微頓幀） | 弾かれた空中フードを**タップ**してハリセンで口へ打ち返す（**`+300pt` / `+50 🪙`**＋`45ms` ヒットストップ） | **Tap bounced mid-air food** to slap it back into Kaba-taro's mouth with a Harisen fan (**`+300pt` / `+50 🪙`** + `45ms` hitstop) |
 | **Chin Slap (`MEGA GULP`)** | 塞入 1–4 粒脹頰後點擊下巴 **`GULP!`** 觸發手動狂吞倍數（`×1.5 / ×2.1 / ×3.0`，≥2 層另贈 **`+50 🪙`**） | 頬に1〜4個詰めたらアゴの **`GULP!`** をタップして手動ゴックン倍率（`×1.5 / ×2.1 / ×3.0`、2個以上で **`+50 🪙`**） | Tap the pulsing chin **`GULP!`** badge when cheeks hold 1–4 items for manual multipliers (`×1.5 / ×2.1 / ×3.0`, `+50 🪙` at 2+) |
-| **Snout Drag / Nostril Double-Poke** | 拖拉鼻頭玩橡膠伸縮；連戳鼻孔 **2 下**觸發超大噴嚏吹飛田中 | 鼻先を引っ張ってゴム伸び；鼻の穴を **2回ツンツン** で田中吹き飛ばし超デカくしゃみ | Drag his snout to stretch like rubber; **double-poke** a nostril to sneeze-blast Tanaka |
+| **Snout Drag / Nostril Double-Poke *(Title & Play)*** | 拖拉鼻頭玩橡膠伸縮；連戳鼻孔 **2 下**觸發超大噴嚏吹飛田中（**主畫面即可直接互動！**） | 鼻先を引っ張ってゴム伸び；鼻の穴を **2回ツンツン** で田中吹き飛ばし超デカくしゃみ（**タイトル画面でも遊べる！**） | Drag his snout to stretch like rubber; **double-poke** a nostril to sneeze-blast Tanaka (**works right on the title screen!**) |
 | **Finger-Rub Screen Wipe** | 鏡頭沾到 5 種污漬時，直接**用手指/滑鼠在螢幕摩擦**刮乾淨（`+30pt`/塊） | 画面が5種類の汚れで塞がったら、**指／マウスでこすって**拭き取り（`+30pt`/個） | **Rub your finger/cursor** across any of the 5 glass splatters to squeegee-wipe clean (`+30pt` each) |
 | **Tap Umbrella (`☂️`) / `Space`** | 尻尾警報（`1.6s`）時點擊 **`☂️`** 或按 **`Space`** 格擋（`+300pt`，田中仍會中泥雨） | 尻尾プロペラ警報（`1.6s`）時に **`☂️`** または **`Space`** でガード（`+300pt`、田中は被弾） | Tap **`☂️`** or press **`Space`** during the 1.6s Tail Propeller QTE (`+300pt`; Tanaka still gets splashed!) |
 | **Rapid Tap Hippo *(Scrub Window)*** | 牙刷後的 `2.5s` 閃耀期連點河馬狂刷牙（`+40pt`/次） | 歯ブラシ後の `2.5s` キラキラ中に連打で歯磨き（`+40pt`/回） | Rapidly tap Kaba-taro during the `2.5s` Toothbrush Sparkle window (`+40pt`/tap) |
+| **`Escape` / Pause Button (`#btn-pause`)** | 按 **`Escape`**、點擊 SVG 暫停鈕，或切分頁/視窗失焦自動暫停，開啟 4 組獨立音效/彈幕設定 | **`Escape`**／SVG一時停止ボタン／タブ切替・フォーカス離脱で自動ポーズし、4種の独立設定を表示 | Press **`Escape`**, tap the inline SVG pause button, or switch tabs / blur window to auto-pause & toggle BGM/SFX/Voice/Danmaku |
 | **`M` / Mute Button (`🔊`)** | 按 **`M`** 或頂部喇叭切換靜音（同步取消 `speechSynthesis` 與震動） | **`M`** または上部ボタンで効果音・BGM・ボイス・振動をミュート | Press **`M`** or tap the speaker button to mute SFX, BGM, `speechSynthesis` voice & haptics |
 
 ---
 
 ## 🛠️ 本地開發與建置 / 開発・ビルド / Local Development
 
-需要 **Node.js 22+** 與 **npm**。本專案 100% 採用程序化 Canvas 2D、內聯 SVG 與 Web Audio 合成音效，**零外部 CDN、零圖片依賴**。
+需要 **Node.js 22+** 與 **npm**。本專案 100% 採用程序化 Canvas 2D、內聯 SVG 與 Web Audio 合成音效，**零外部 CDN、零圖片依賴，內建離線安全 `data:application/manifest+json` PWA 清單**。
 
 ```bash
 # 安裝依賴 / Install dependencies
@@ -309,7 +361,7 @@ npm run dev
 # 型別檢查與正式建置 / Type-check & build to dist/
 npm run build
 
-# 執行自動化建置、NPC、大字報、換裝室、彈幕與離線執行驗證（14 項檢查）/ Run verification suite (14 checks)
+# 執行自動化建置、v6.0 暫停設定、成就、Fever、場記板、彈幕與離線執行驗證（16 項檢查）/ Run verification suite (16 checks)
 node tests/verify-build.mjs
 ```
 
@@ -333,24 +385,24 @@ npm run build && node tests/verify-build.mjs && node scripts/bundle-standalone.m
 ```text
 Feed_The_Hippo/
 ├── .github/workflows/deploy.yml   # GitHub Pages 自動部署工作流
-├── index.html                     # 進入點（100dvh viewport-fit=cover + #game-canvas + #ui-root）
+├── index.html                     # 進入點（100dvh viewport-fit=cover + 內聯 PWA manifest + mobile meta）
 ├── scripts/bundle-standalone.mjs  # 單檔離線 HTML 打包腳本
 ├── src/
-│   ├── audio/SoundEngine.ts       # 24 種 Web Audio 合成音效、刮碟靜音與雙層怪聲配音
+│   ├── audio/SoundEngine.ts       # 26 種 Web Audio 合成音效、1.18× 高潮 BGM 加速與雙層怪聲配音
 │   ├── effects/GagEffects.ts      # 5 種第四面牆玻璃污漬、刮水擦拭、狂風線條與粒子字效
 │   ├── engine/
-│   │   ├── GameEngine.ts          # 通告費與換裝存檔、空中紙扇拍返去、微頓幀震動、黃金高潮與 8 大大字報
+│   │   ├── GameEngine.ts          # 成就、Fever 能量條、關卡評級、自動暫停、場記板、換裝存檔與大字報
 │   │   └── stages.ts              # 4 話（含第 4 話 SP）喜劇密度配重、游動參數與無盡模式曲線
 │   ├── hippo/
 │   │   ├── BystanderRenderer.ts   # 飼育員田中（6 姿勢）與直播網紅 6K-Chan（6 姿勢）程序化動畫
 │   │   ├── HippoRenderer.ts       # 13 種表情、倉鼠脹頰、4 大混亂道具、牙醫鳥與橡膠鼻
-│   │   └── ShowtimeOverlayRenderer.ts # 6 套即時服裝渲染、3 軌實時彈幕、拍返去準星與黃金探照燈
-│   ├── i18n/locales.ts            # 繁中/日/英三語文案、6 套服裝、11 類彈幕、10 大 MVP、17 組配音
+│   │   └── ShowtimeOverlayRenderer.ts # 1.2s 場記板開場、6 套服裝、安全軌道彈幕 [110,131,152] 與探照燈
+│   ├── i18n/locales.ts            # 繁中/日/英三語文案、12 項成就、6 套服裝、11 類彈幕、10 大 MVP、17 配音
 │   ├── items/ItemCatalog.ts       # 12 種道具數值與向量圖示繪製
 │   ├── ui/
-│   │   ├── HudController.ts       # 換裝室 Modal、Stage SP 選關、黃金衝刺橫幅、收視 MVP 結算與四格 SVG
-│   │   └── styles.css             # 100dvh 響應式、.wardrobe-grid、.climax-banner、分層 touch-action
+│   │   ├── HudController.ts       # 暫停設定視窗、雙分頁圖鑑、成就提示條、評級印章、SVG 暫停鈕與四格 SVG
+│   │   └── styles.css             # 100dvh 響應式、#pause-modal、.hud-fever-pill、WCAG 高對比衣櫃與氣泡翻轉
 │   ├── main.ts                    # 掛載應用與全域防雙擊/雙指縮放攔截器
-│   └── types.ts                   # 共用型別契約（6 Costumes / 11 Danmaku / 10 MVP / 8 Missions / 24 SFX）
-└── tests/verify-build.mjs         # 14 項建置、25 唯一 DOM ID、v5.0 合約與離線執行模擬驗證
+│   └── types.ts                   # 共用型別契約（12 Achievements / GameSettings / StageRank / 26 SFX）
+└── tests/verify-build.mjs         # 16 項建置、36 唯一 DOM ID、v6.0 合約與離線執行模擬驗證
 ```
